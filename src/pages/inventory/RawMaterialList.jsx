@@ -182,6 +182,19 @@ const RawMaterialList = () => {
       ),
     },
     {
+      key: 'moc',
+      header: 'MOC',
+      minWidth: '120px',
+      render: (val, row) => {
+        const displayMoc = row?.mocMaster?.mocName || val;
+        return (
+          <span className="text-xs font-medium text-slate-700">
+            {displayMoc || '—'}
+          </span>
+        );
+      },
+    },
+    {
       key: 'purchasePrice',
       header: 'Approved Price',
       minWidth: '150px',
@@ -392,6 +405,7 @@ const RawMaterialList = () => {
         onSuccess={handleCreated}
         initialProductType="RAW_ITEM"
         rawMaterialOnly={true}
+        canManageMoc={canCreateRawMaterial}
       />
 
       {/* Submit / Revise Purchase Price Modal */}

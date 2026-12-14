@@ -303,3 +303,63 @@ export const formatVariantOptionLabel = (v) => {
   return `${filterClass} | ${foldsText}`;
 };
 
+export const normalizeMocInputValue = (val) =>
+  String(val ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+export const normalizeMocCompareKey = (val) =>
+  normalizeMocInputValue(val).toLowerCase();
+
+export const mergeRawMaterialMocOptions = (...lists) => {
+  const byKey = new Map();
+  lists.forEach((list) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((entry) => {
+      if (!entry) return;
+      const mocName = normalizeMocInputValue(entry.mocName ?? entry.name ?? '');
+      if (!mocName) return;
+      if (entry.status && entry.status !== 'active') return;
+      const key = normalizeMocCompareKey(mocName);
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          _id: entry._id || '',
+          mocName,
+          normalizedMocName: entry.normalizedMocName || key,
+          status: entry.status || 'active',
+        });
+      }
+    });
+  });
+  return Array.from(byKey.values()).sort((a, b) => a.mocName.localeCompare(b.mocName));
+};
+
+export const hasRawMaterialCreateAccess = (user) => {
+  if (!user) return false;
+  const userOverrides = (user.permissions || []).filter((entry) => {
+    const code = typeof entry?.permission === 'string'
+      ? entry.permission
+      : entry?.permission?.permissionCode;
+    return code === 'RAW_MATERIAL_CREATE';
+  });
+  if (userOverrides.some((entry) => entry.effect === 'DENY')) return false;
+  if (userOverrides.some((entry) => entry.effect === 'ALLOW')) return true;
+
+  const roles = user.roles || (user.role ? [user.role] : []);
+  const isAdmin = roles.some((role) => {
+    const name = (typeof role === 'string' ? role : role?.roleName || '')
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '');
+    return name === 'admin' || name === 'superadmin' || name === 'administrator';
+  });
+  if (isAdmin) return true;
+
+  return roles.some((role) =>
+    role?.permissions?.some((perm) => {
+      const code = typeof perm === 'string' ? perm : perm?.permissionCode;
+      return code === 'RAW_MATERIAL_CREATE';
+    })
+  );
+};
+
+

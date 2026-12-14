@@ -137,6 +137,31 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
       providesTags: [{ type: 'RawMaterials', id: 'FORM_DATA' }],
     }),
+    getMocs: builder.query({
+      query: (params = {}) => ({
+        url: '/mocs',
+        method: 'get',
+        params,
+      }),
+      providesTags: (result) =>
+        result?.mocs
+          ? [
+              ...result.mocs.map(({ _id }) => ({ type: 'Mocs', id: _id })),
+              { type: 'Mocs', id: 'LIST' },
+            ]
+          : [{ type: 'Mocs', id: 'LIST' }],
+    }),
+    createMoc: builder.mutation({
+      query: (mocData) => ({
+        url: '/mocs',
+        method: 'post',
+        data: mocData,
+      }),
+      invalidatesTags: [
+        { type: 'Mocs', id: 'LIST' },
+        { type: 'RawMaterials', id: 'FORM_DATA' },
+      ],
+    }),
     getRawMaterialCategorySpecifications: builder.query({
       query: (categoryId) => ({
         url: `/raw-materials/categories/${categoryId}/specifications`,
@@ -292,6 +317,8 @@ export const {
   useGetItemSpecificationsQuery,
   useGetRawMaterialsQuery,
   useGetRawMaterialFormDataQuery,
+  useGetMocsQuery,
+  useCreateMocMutation,
   useGetRawMaterialCategorySpecificationsQuery,
   useCheckDuplicateRawMaterialMutation,
   useCreateRawMaterialMutation,
