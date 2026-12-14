@@ -261,6 +261,14 @@ async function loadItemFormHarness({
         return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
       }
       if (id === "../../utils/filterCfmHelper") return cfmModule.exports;
+      if (id === "../../utils/rawMaterialPriceHelper") {
+        return {
+          RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
+          formatPriceApprovalStatus: () => ({ key: "NOT_SUBMITTED", label: "Not Approved" }),
+          formatRawMaterialAmount: (v) => String(v ?? "—"),
+          resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
+        };
+      }
       if (id === "./components/itemFormConstants") return itemConstsModule.exports;
       if (id === "../../components/drawing/DrawingSelector") {
         return () => hooks.React.createElement("div", { "data-drawing-selector": "true" });

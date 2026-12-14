@@ -64,6 +64,13 @@ async function loadItemDetailModal() {
         useGetItemByIdQuery: () => ({ data: null, isLoading: false, isFetching: false }),
         useGetItemSpecificationsQuery: () => ({ data: { specifications: [] }, isLoading: false }),
         useRemoveItemSpecificationMutation: () => [async () => ({})],
+        useGetRawMaterialPriceHistoryQuery: () => ({ data: { history: [] }, isLoading: false }),
+      };
+    }
+    if (id.endsWith("/rawMaterialPriceHelper")) {
+      return {
+        formatRawMaterialAmount: (v) => String(v ?? "—"),
+        resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
       };
     }
     if (id.endsWith("/masterDataApi")) return { useGetItemSpecificationsQuery: () => ({ data: { specifications: [] }, isLoading: false, refetch: () => {} }) };
@@ -311,6 +318,14 @@ describe("Item Catalog Section 3.2 Operating Temperature & Bonding Adhesive (Fro
           if (id === "../../components/ui/Alert") return ui.Alert;
           if (id === "../../components/ui/FormField") return { FormField: ui.FormField, Input: ui.Input, Select: ui.Select };
           if (id === "../../utils/filterCfmHelper") return mCfm.exports;
+          if (id === "../../utils/rawMaterialPriceHelper") {
+            return {
+              RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
+              formatPriceApprovalStatus: () => ({ key: "NOT_SUBMITTED", label: "Not Approved" }),
+              formatRawMaterialAmount: (v) => String(v ?? "—"),
+              resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
+            };
+          }
           if (id === "./components/itemFormConstants") return mConst.exports;
           if (id === "../../components/drawing/DrawingSelector") {
             return (props) => React.createElement("button", {

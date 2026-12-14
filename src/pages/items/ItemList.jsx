@@ -14,6 +14,7 @@ import {
   buildItemListingQueryArgs,
   hasActiveListingFilters
 } from '../../utils/itemListingFilters';
+import { resolveCatalogPriceDisplay } from '../../utils/rawMaterialPriceHelper';
 import { useAuth } from '../../context/AuthContext';
 import PageHeader from '../../components/ui/PageHeader';
 import DataTable from '../../components/ui/DataTable';
@@ -398,6 +399,39 @@ const ItemList = () => {
           {uom?.uomCode || '—'}
         </span>
       ),
+    },
+    {
+      key: 'purchasePrice',
+      header: 'Purchase Price',
+      width: '150px',
+      render: (_, row) => {
+        const display = resolveCatalogPriceDisplay(row);
+        if (display.hasApprovedPrice) {
+          return (
+            <div className="flex flex-col">
+              <span className="font-mono font-bold text-emerald-700 text-xs">
+                {display.formattedAmount}
+                {display.uomCode ? ` / ${display.uomCode}` : ''}
+              </span>
+              <span className="text-[10px] text-emerald-600 font-medium">Approved</span>
+            </div>
+          );
+        }
+        if ((row.productType || 'RAW_ITEM') === 'RAW_ITEM') {
+          return (
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold border ${
+                display.statusKey === 'PENDING_APPROVAL'
+                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              {display.statusLabel}
+            </span>
+          );
+        }
+        return <span className="text-slate-400 text-xs">—</span>;
+      },
     },
     {
       key: 'defaultBin',

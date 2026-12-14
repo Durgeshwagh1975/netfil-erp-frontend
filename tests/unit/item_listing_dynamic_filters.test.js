@@ -5,6 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
 import {
+  resolveCatalogPriceDisplay,
+} from "../../src/utils/rawMaterialPriceHelper.js";
+import {
   DEFAULT_LISTING_FILTERS,
   getVisibleListingFilters,
   handleItemTypeFilterChange,
@@ -207,6 +210,7 @@ describe("Item Catalog Dynamic Listing Filters - Frontend", () => {
         },
         "lucide-react": iconStub,
         "../../utils/itemListingFilters": { __esModule: true, ...listingHelpers },
+        "../../utils/rawMaterialPriceHelper": { __esModule: true, resolveCatalogPriceDisplay },
         "../../context/AuthContext": {
           __esModule: true,
           useAuth: () => ({ hasPermission: () => true }),

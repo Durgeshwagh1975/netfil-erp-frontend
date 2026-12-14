@@ -280,6 +280,14 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
         if (id === "../../components/ui/Alert") return uiStubs.Alert;
         if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
         if (id === "../../utils/filterCfmHelper") return cfmMod.exports;
+        if (id === "../../utils/rawMaterialPriceHelper") {
+          return {
+            RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
+            formatPriceApprovalStatus: () => ({ key: "NOT_SUBMITTED", label: "Not Approved" }),
+            formatRawMaterialAmount: (v) => String(v ?? "—"),
+            resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
+          };
+        }
         if (id === "../../components/drawing/DrawingSelector") return () => null;
         if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;
         if (id === "./components/itemFormConstants") return constMod.exports;
@@ -304,6 +312,8 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
               refetch: () => {},
               data: { items: [{ _id: "rm1", itemCode: "ITM-0001", itemName: "Steel Roll", status: "active" }], total: 1, totalPages: 1 },
             }),
+            useGetRawMaterialFormDataQuery: () => ({ data: { uoms: [] } }),
+            useSubmitRawMaterialPriceMutation: () => [async () => ({}), { isLoading: false }],
           };
         }
         if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: (p) => p === "RAW_MATERIAL_CREATE" }) };
@@ -312,6 +322,16 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
         if (id === "../../components/ui/Button") return uiStubs.Button;
         if (id === "../../components/ui/StatusBadge") return uiStubs.StatusBadge;
         if (id === "../../components/ui/Alert") return uiStubs.Alert;
+        if (id === "../../components/ui/Modal") return uiStubs.Modal;
+        if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
+        if (id === "./RawMaterialPriceHistoryModal") return () => null;
+        if (id === "../../utils/rawMaterialPriceHelper") {
+          return {
+            RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
+            formatRawMaterialAmount: (v) => String(v ?? "—"),
+            resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
+          };
+        }
         if (id === "../items/ItemFormModal") return modalMod.exports.default;
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected RawMaterialList import: ${id}`);

@@ -174,6 +174,82 @@ export const productsApi = apiSlice.injectEndpoints({
         },
       }),
     }),
+    submitRawMaterialPrice: builder.mutation({
+      query: ({ id, ...priceData }) => ({
+        url: `/raw-materials/${id}/submit-price`,
+        method: 'post',
+        data: priceData,
+      }),
+      invalidatesTags: (result, error, { id }) => [
+        { type: 'RawMaterials', id: 'LIST' },
+        { type: 'RawMaterialPriceSubmissions', id: 'LIST' },
+        { type: 'RawMaterialPriceSubmissions', id: `HISTORY_${id}` },
+        { type: 'Products', id },
+        { type: 'Products', id: 'LIST' },
+      ],
+    }),
+    getRawMaterialPriceSubmissions: builder.query({
+      query: (params = {}) => ({
+        url: '/raw-materials/price-submissions',
+        method: 'get',
+        params,
+      }),
+      providesTags: (result) =>
+        result?.submissions
+          ? [
+              ...result.submissions.map(({ _id }) => ({ type: 'RawMaterialPriceSubmissions', id: _id })),
+              { type: 'RawMaterialPriceSubmissions', id: 'LIST' },
+            ]
+          : [{ type: 'RawMaterialPriceSubmissions', id: 'LIST' }],
+    }),
+    getRawMaterialPriceHistory: builder.query({
+      query: (rawMaterialId) => ({
+        url: `/raw-materials/${rawMaterialId}/price-history`,
+        method: 'get',
+      }),
+      providesTags: (result, error, id) => [{ type: 'RawMaterialPriceSubmissions', id: `HISTORY_${id}` }],
+    }),
+    approveRawMaterialPrice: builder.mutation({
+      query: ({ submissionId }) => ({
+        url: `/raw-materials/price-submissions/${submissionId}/approve`,
+        method: 'patch',
+      }),
+      invalidatesTags: (result) => {
+        const rmId = result?.item?._id || result?.submission?.rawMaterial?._id || result?.submission?.rawMaterial;
+        return [
+          { type: 'RawMaterialPriceSubmissions', id: 'LIST' },
+          { type: 'RawMaterials', id: 'LIST' },
+          { type: 'Products', id: 'LIST' },
+          ...(rmId
+            ? [
+                { type: 'RawMaterialPriceSubmissions', id: `HISTORY_${rmId}` },
+                { type: 'Products', id: rmId },
+              ]
+            : []),
+        ];
+      },
+    }),
+    rejectRawMaterialPrice: builder.mutation({
+      query: ({ submissionId, rejectionReason }) => ({
+        url: `/raw-materials/price-submissions/${submissionId}/reject`,
+        method: 'patch',
+        data: { rejectionReason },
+      }),
+      invalidatesTags: (result) => {
+        const rmId = result?.item?._id || result?.submission?.rawMaterial?._id || result?.submission?.rawMaterial;
+        return [
+          { type: 'RawMaterialPriceSubmissions', id: 'LIST' },
+          { type: 'RawMaterials', id: 'LIST' },
+          { type: 'Products', id: 'LIST' },
+          ...(rmId
+            ? [
+                { type: 'RawMaterialPriceSubmissions', id: `HISTORY_${rmId}` },
+                { type: 'Products', id: rmId },
+              ]
+            : []),
+        ];
+      },
+    }),
     assignItemSpecification: builder.mutation({
       query: ({ itemId, specData }) => ({
         url: `/items/${itemId}/specifications`,
@@ -220,6 +296,11 @@ export const {
   useCheckDuplicateRawMaterialMutation,
   useCreateRawMaterialMutation,
   useUploadRawMaterialImageMutation,
+  useSubmitRawMaterialPriceMutation,
+  useGetRawMaterialPriceSubmissionsQuery,
+  useGetRawMaterialPriceHistoryQuery,
+  useApproveRawMaterialPriceMutation,
+  useRejectRawMaterialPriceMutation,
   useAssignItemSpecificationMutation,
   useUpdateItemSpecificationMutation,
   useRemoveItemSpecificationMutation,
