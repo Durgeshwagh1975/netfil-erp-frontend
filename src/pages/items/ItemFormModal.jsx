@@ -82,7 +82,8 @@ import {
   STANDARD_GASKET_MOC_OPTIONS,
   STANDARD_MOC_OPTIONS,
   isVariantCompatible,
-  formatVariantOptionLabel
+  formatVariantOptionLabel,
+  isPurchaserUser
 } from './components/itemFormConstants';
 
 const ItemFormModal = ({
@@ -92,10 +93,27 @@ const ItemFormModal = ({
   onSuccess,
   initialProductType = '',
   initialItemName = '',
+  currentUser = undefined,
+  isAdminUser = undefined,
   rawMaterialOnly = false,
 }) => {
   const isEditMode = !!item;
   const minStep = (isEditMode || rawMaterialOnly) ? 2 : 1;
+
+  // Restrict purchasers in Add New Item -> Select Item Group to Raw Material only
+  const isPurchaser = useMemo(() => {
+    if (isAdminUser) return false;
+    if (currentUser !== undefined) return isPurchaserUser(currentUser);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const cachedUser = JSON.parse(window.localStorage.getItem('netfil_user') || 'null');
+        return isPurchaserUser(cachedUser);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }, [currentUser, isAdminUser, isOpen]);
 
   // Exact Four-Step Workflow Sequence:
   // Step 1: Item Group
@@ -555,7 +573,11 @@ const ItemFormModal = ({
       setImageError('');
       setCurrentStep(2);
     } else {
-      const pType = rawMaterialOnly ? 'RAW_ITEM' : (initialProductType || '');
+      const pType = rawMaterialOnly
+        ? 'RAW_ITEM'
+        : (isPurchaser && initialProductType && initialProductType !== 'RAW_ITEM'
+          ? ''
+          : (initialProductType || ''));
       setSelectedItemGroupId('');
       setIsMocManuallySelected(false);
       setMatchedFaceVelocityConfig(null);
@@ -632,7 +654,7 @@ const ItemFormModal = ({
     setCreatedItemCode('');
   // Intentionally omit getMicronForGrade from dependencies so background filterGrades refetches never reset form edits
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item, isOpen, initialProductType, initialItemName]);
+  }, [item, isOpen, initialProductType, initialItemName, rawMaterialOnly, isPurchaser]);
 
   // Populate micron once filterGrades load if editing an item whose micron was derived from its grade
   useEffect(() => {
@@ -1019,6 +1041,9 @@ useEffect(() => {
 
 // Step 1: Select Item Group Card Handler
 const handleSelectGroupCard = (card) => {
+  if (!isEditMode && isPurchaser && card.productType !== 'RAW_ITEM') {
+    return;
+  }
   const pType = card.productType;
   let targetGroupId = '';
 
@@ -1411,6 +1436,9 @@ const validateCurrentStep = (step) => {
   if (step === 1) {
     if (!formData.productType) {
       return 'Please select an Item Group to proceed.';
+    }
+    if (!isEditMode && isPurchaser && formData.productType !== 'RAW_ITEM') {
+      return 'Only Raw Material item group can be selected.';
     }
     return null;
   }
@@ -2020,7 +2048,7 @@ const stepLabels = useMemo(() => {
   const isNextDisabled = useMemo(() => {
     if (submitting) return true;
     if (currentStep === 1) {
-      return !formData.productType;
+      return !formData.productType || (!isEditMode && isPurchaser && formData.productType !== 'RAW_ITEM');
     }
     if (currentStep === 2) {
       return !formData.itemName?.trim() || !formData.itemCategory || !formData.inventoryUom;
@@ -2061,7 +2089,9 @@ const stepLabels = useMemo(() => {
     faceVelocityAmbiguityError,
     matchedFaceVelocityConfig,
     formData.faceVelocityMaster,
-    formData.faceVelocity
+    formData.faceVelocity,
+    isEditMode,
+    isPurchaser
   ]);
 
 if (!isOpen) return null;
@@ -2180,16 +2210,21 @@ return (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
             {ITEM_GROUP_CARDS.map((card) => {
               const isSelected = formData.productType === card.productType;
+              const isCardDisabled = !isEditMode && isPurchaser && card.productType !== 'RAW_ITEM';
               const Icon = card.icon;
               return (
                 <button
                   key={card.id}
                   type="button"
+                  disabled={isCardDisabled}
+                  aria-disabled={isCardDisabled}
                   onClick={() => handleSelectGroupCard(card)}
-                  className={`flex flex-col text-left p-5 rounded-xl transition-all duration-150 cursor-pointer relative min-h-[148px] justify-between ${
-                    isSelected
-                      ? 'border-2 border-blue-600 bg-blue-50/80 shadow-sm ring-2 ring-blue-500/20'
-                      : 'border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 hover:shadow-2xs'
+                  className={`flex flex-col text-left p-5 rounded-xl transition-all duration-150 relative min-h-[148px] justify-between ${
+                    isCardDisabled
+                      ? 'border border-slate-200 bg-slate-50/70 opacity-50 cursor-not-allowed'
+                      : isSelected
+                        ? 'border-2 border-blue-600 bg-blue-50/80 shadow-sm ring-2 ring-blue-500/20 cursor-pointer'
+                        : 'border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 hover:shadow-2xs cursor-pointer'
                   }`}
                 >
                   {/* Top Row: Icon on left, checkmark only when selected on right */}
