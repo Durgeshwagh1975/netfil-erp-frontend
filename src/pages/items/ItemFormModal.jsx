@@ -527,8 +527,6 @@ const ItemFormModal = ({
   // Initialize or reset form data
   useEffect(() => {
     if (item) {
-      let initialMoc = item.moc || '';
-      if (initialMoc.toLowerCase() === 'aluminum' || initialMoc.toLowerCase() === 'aluminium') {
         const pTypeForMoc = item.productType || (item.filterGrade ? 'FILTER' : 'RAW_ITEM');
         let initialMoc = item.mocMaster?.mocName || item.moc || '';
         if (pTypeForMoc === 'FILTER' && (initialMoc.toLowerCase() === 'aluminum' || initialMoc.toLowerCase() === 'aluminium')) {
@@ -1976,7 +1974,6 @@ const ItemFormModal = ({
         pleatsPerFeet: formData.productType === 'FILTER' && formData.pleatsPerFeet !== '' ? Number(formData.pleatsPerFeet) : null,
         filtrationArea: formData.productType === 'FILTER' && formData.filtrationArea !== '' ? Number(formData.filtrationArea) : null,
         cfm: formData.productType === 'FILTER' ? calculatedCfm : null,
-        moc: formData.productType === 'FILTER' ? (formData.moc || '') : '',
         moc: formData.productType === 'FILTER'
           ? (formData.moc || '')
           : (formData.productType === 'RAW_ITEM' ? (formData.moc || '') : ''),
@@ -2353,10 +2350,10 @@ const ItemFormModal = ({
                     aria-disabled={isCardDisabled}
                     onClick={() => handleSelectGroupCard(card)}
                     className={`flex flex-col text-left p-5 rounded-xl transition-all duration-150 relative min-h-[148px] justify-between ${isCardDisabled
-                        ? 'border border-slate-200 bg-slate-50/70 opacity-50 cursor-not-allowed'
-                        : isSelected
-                          ? 'border-2 border-blue-600 bg-blue-50/80 shadow-sm ring-2 ring-blue-500/20 cursor-pointer'
-                          : 'border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 hover:shadow-2xs cursor-pointer'
+                      ? 'border border-slate-200 bg-slate-50/70 opacity-50 cursor-not-allowed'
+                      : isSelected
+                        ? 'border-2 border-blue-600 bg-blue-50/80 shadow-sm ring-2 ring-blue-500/20 cursor-pointer'
+                        : 'border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 hover:shadow-2xs cursor-pointer'
                       }`}
                   >
                     {/* Top Row: Icon on left, checkmark only when selected on right */}
@@ -2602,12 +2599,12 @@ const ItemFormModal = ({
                         </div>
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${liveStatusMeta.key === 'APPROVED'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : liveStatusMeta.key === 'PENDING_APPROVAL'
-                                ? 'bg-amber-100 text-amber-800 border-amber-300'
-                                : liveStatusMeta.key === 'REJECTED'
-                                  ? 'bg-red-50 text-red-700 border-red-200'
-                                  : 'bg-slate-100 text-slate-700 border-slate-300'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : liveStatusMeta.key === 'PENDING_APPROVAL'
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : liveStatusMeta.key === 'REJECTED'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-300'
                             }`}
                         >
                           Approval Status: {liveStatusMeta.label}
@@ -3082,15 +3079,15 @@ const ItemFormModal = ({
               {filterType ? (
                 <div
                   className={`p-3.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${filterType === 'BOX'
-                      ? 'bg-blue-50/70 border-blue-200'
-                      : 'bg-emerald-50/70 border-emerald-200'
+                    ? 'bg-blue-50/70 border-blue-200'
+                    : 'bg-emerald-50/70 border-emerald-200'
                     }`}
                 >
                   <div className="flex items-center gap-3">
                     <div
                       className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 font-bold shadow-2xs ${filterType === 'BOX'
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-emerald-600 text-white'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-emerald-600 text-white'
                         }`}
                     >
                       <Hash size={20} />
@@ -3102,8 +3099,8 @@ const ItemFormModal = ({
                         </span>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${filterType === 'BOX'
-                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                              : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                            : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                             }`}
                         >
                           {filterType === 'BOX' ? 'BOX • NFB Series' : 'FLANGE • NFF Series'}
@@ -3520,20 +3517,20 @@ const ItemFormModal = ({
               {/* Calculated Inner Dimensions Display */}
               <div
                 className={`p-3.5 rounded-xl border transition-all ${calculatedInnerDimensions.validationError
-                    ? 'bg-red-50/70 border-red-200'
-                    : calculatedInnerDimensions.isFlange
-                      ? 'bg-emerald-50/60 border-emerald-200'
-                      : 'bg-blue-50/60 border-blue-200'
+                  ? 'bg-red-50/70 border-red-200'
+                  : calculatedInnerDimensions.isFlange
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : 'bg-blue-50/60 border-blue-200'
                   }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/60 pb-2 mb-3">
                   <div className="flex items-center gap-2">
                     <div
                       className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${calculatedInnerDimensions.validationError
-                          ? 'bg-red-600 text-white'
-                          : calculatedInnerDimensions.isFlange
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-blue-600 text-white'
+                        ? 'bg-red-600 text-white'
+                        : calculatedInnerDimensions.isFlange
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-blue-600 text-white'
                         }`}
                     >
                       <Layers size={14} />
