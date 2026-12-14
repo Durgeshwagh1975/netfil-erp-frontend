@@ -30,6 +30,12 @@ import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import { calculateOuterFilterCfm } from '../../utils/filterCfmHelper';
+import {
+  RAW_MATERIAL_CURRENCY_OPTIONS,
+  formatPriceApprovalStatus,
+  formatRawMaterialAmount,
+  resolveCatalogPriceDisplay,
+} from '../../utils/rawMaterialPriceHelper';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
 import DuplicateItemConfirmModal from '../../components/items/DuplicateItemConfirmModal';
 import {
@@ -163,6 +169,10 @@ const ItemFormModal = ({
     customGasketMoc: '',
     bonding: '',
     noOfFolds: '',
+    submittedPurchasePrice: '',
+    submittedPurchaseCurrency: 'INR',
+    submittedPurchasePriceUom: '',
+    submittedPriceRemarks: '',
   });
 
   // Specification state: map of specId -> { value, isApply, isFix, isExisting }
@@ -525,6 +535,15 @@ const ItemFormModal = ({
         customGasketMoc: '',
         bonding: item.bonding || (matchedR ? matchedR.bondingValue : ''),
         noOfFolds: item.noOfFolds || item.filterGrade?.noOfFolds || '',
+        submittedPurchasePrice: '',
+        submittedPurchaseCurrency: item.pendingPurchaseCurrency || item.purchaseCurrency || 'INR',
+        submittedPurchasePriceUom:
+          item.pendingPurchasePriceUom?._id ||
+          item.pendingPurchasePriceUom ||
+          item.purchasePriceUom?._id ||
+          item.purchasePriceUom ||
+          '',
+        submittedPriceRemarks: item.pendingPriceRemarks || '',
       });
       if (item.faceVelocityMaster && typeof item.faceVelocityMaster === 'object') {
         setMatchedFaceVelocityConfig(item.faceVelocityMaster);
@@ -587,6 +606,10 @@ const ItemFormModal = ({
         customGasketMoc: '',
         bonding: '',
         noOfFolds: '',
+        submittedPurchasePrice: '',
+        submittedPurchaseCurrency: 'INR',
+        submittedPurchasePriceUom: '',
+        submittedPriceRemarks: '',
       });
       setFilterType('');
       setImageError('');
@@ -1571,6 +1594,18 @@ const validate = () => {
     return 'Item per sales unit must be greater than 0.';
   }
 
+  if (
+    formData.productType === 'RAW_ITEM' &&
+    formData.submittedPurchasePrice !== '' &&
+    formData.submittedPurchasePrice !== null &&
+    formData.submittedPurchasePrice !== undefined
+  ) {
+    const parsedPrice = Number(formData.submittedPurchasePrice);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      return 'Purchase price / amount must be a valid non-negative number.';
+    }
+  }
+
   for (const spec of requiredSpecs) {
     let val = specsData[spec._id]?.value;
     if (val === undefined || val === null || String(val).trim() === '') {
@@ -1805,6 +1840,21 @@ const handleSubmit = async (e) => {
         : '',
       imageUrl: formData.imageUrl || '',
       imagePublicId: formData.imagePublicId || '',
+      ...(formData.productType === 'RAW_ITEM' &&
+      formData.submittedPurchasePrice !== '' &&
+      formData.submittedPurchasePrice !== null &&
+      formData.submittedPurchasePrice !== undefined
+        ? {
+            submittedPurchasePrice: Number(formData.submittedPurchasePrice),
+            submittedPurchaseCurrency: formData.submittedPurchaseCurrency || 'INR',
+            submittedPurchasePriceUom:
+              formData.submittedPurchasePriceUom ||
+              resolvedPurchaseUom ||
+              formData.inventoryUom ||
+              '',
+            submittedPriceRemarks: formData.submittedPriceRemarks?.trim() || '',
+          }
+        : {}),
     };
 
     const { effectiveSpecs, specificationsArray } = buildEffectiveSpecsSnapshot(effectiveTempRange, effectiveGasketMoc);
@@ -2271,6 +2321,141 @@ return (
                   />
                 </FormField>
               </div>
+
+              {/* Dedicated Amount / Purchase Price Section for Raw Materials */}
+              {formData.productType === 'RAW_ITEM' && (() => {
+                const hasEnteredPrice =
+                  formData.submittedPurchasePrice !== '' &&
+                  formData.submittedPurchasePrice !== null &&
+                  formData.submittedPurchasePrice !== undefined;
+                const liveStatusMeta = hasEnteredPrice
+                  ? formatPriceApprovalStatus('PENDING_APPROVAL')
+                  : isEditMode
+                    ? formatPriceApprovalStatus(item?.priceApprovalStatus || 'NOT_SUBMITTED')
+                    : formatPriceApprovalStatus('NOT_SUBMITTED');
+                const existingApprovedDisplay = isEditMode ? resolveCatalogPriceDisplay(item) : null;
+
+                return (
+                  <div className="pt-3 border-t border-slate-100">
+                    <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 pb-2">
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                            Amount / Purchase Price
+                          </h5>
+                          <p className="text-[11px] text-slate-600">
+                            Submitted prices stay pending until approved and do not overwrite an existing approved catalog price.
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            liveStatusMeta.key === 'APPROVED'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : liveStatusMeta.key === 'PENDING_APPROVAL'
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : liveStatusMeta.key === 'REJECTED'
+                                  ? 'bg-red-50 text-red-700 border-red-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          Approval Status: {liveStatusMeta.label}
+                        </span>
+                      </div>
+
+                      {isEditMode && existingApprovedDisplay?.hasApprovedPrice && (
+                        <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            Current Approved Catalog Price:{' '}
+                            <strong className="font-mono">
+                              {existingApprovedDisplay.formattedAmount}
+                              {existingApprovedDisplay.uomCode ? ` / ${existingApprovedDisplay.uomCode}` : ''}
+                            </strong>
+                          </span>
+                          <span className="text-[10.5px] text-emerald-700">
+                            Leave Amount blank to keep the approved price unchanged.
+                          </span>
+                        </div>
+                      )}
+
+                      {isEditMode && item?.priceApprovalStatus === 'REJECTED' && item?.priceRejectionReason && (
+                        <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                          Last Submission Rejected: <strong>{item.priceRejectionReason}</strong>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <FormField
+                          label="Purchase Price / Amount"
+                          helperText="Optional. Enters Pending Approval on save."
+                        >
+                          <Input
+                            type="number"
+                            step="any"
+                            min="0"
+                            name="submittedPurchasePrice"
+                            placeholder="e.g. 250.00"
+                            value={formData.submittedPurchasePrice}
+                            onChange={handleChange}
+                            disabled={submitting}
+                          />
+                        </FormField>
+
+                        <FormField label="Currency">
+                          <Select
+                            name="submittedPurchaseCurrency"
+                            value={formData.submittedPurchaseCurrency}
+                            onChange={handleChange}
+                            disabled={submitting}
+                          >
+                            {RAW_MATERIAL_CURRENCY_OPTIONS.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </Select>
+                        </FormField>
+
+                        <FormField label="Price Unit of Measure">
+                          <Select
+                            name="submittedPurchasePriceUom"
+                            value={formData.submittedPurchasePriceUom}
+                            onChange={handleChange}
+                            disabled={submitting || loadingData}
+                          >
+                            <option value="">-- Same as Purchase / Inventory UOM --</option>
+                            {uoms.map((u) => (
+                              <option key={u._id} value={u._id}>
+                                {u.uomCode} — {u.uomName}
+                              </option>
+                            ))}
+                          </Select>
+                        </FormField>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+                        <FormField
+                          label="Price Description / Remarks (Optional)"
+                          className="sm:col-span-2"
+                        >
+                          <Input
+                            name="submittedPriceRemarks"
+                            placeholder="e.g. Initial vendor rate quote or revision remarks"
+                            value={formData.submittedPriceRemarks}
+                            onChange={handleChange}
+                            disabled={submitting}
+                          />
+                        </FormField>
+
+                        <FormField label="Approval Status">
+                          <div className="h-[34px] px-3 rounded-lg border border-slate-200 bg-white flex items-center text-xs font-semibold text-slate-700">
+                            {liveStatusMeta.label}
+                          </div>
+                        </FormField>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Product Photo Upload */}
               <div className="pt-2 border-t border-slate-100">
@@ -3310,6 +3495,41 @@ return (
               {uoms.find(u => String(u._id) === String(formData.inventoryUom))?.uomCode || 'NOS'}
             </strong>
           </div>
+
+          {formData.productType === 'RAW_ITEM' &&
+            formData.submittedPurchasePrice !== '' &&
+            formData.submittedPurchasePrice !== null &&
+            formData.submittedPurchasePrice !== undefined && (
+              <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200 col-span-2 sm:col-span-4 flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-[10px] text-amber-700 uppercase block font-semibold">
+                    Submitted Purchase Price (Pending Approval)
+                  </span>
+                  <strong className="text-xs font-mono font-bold text-slate-900">
+                    {formatRawMaterialAmount(
+                      formData.submittedPurchasePrice,
+                      formData.submittedPurchaseCurrency
+                    )}
+                    {(() => {
+                      const pUomId =
+                        formData.submittedPurchasePriceUom ||
+                        formData.purchaseUom ||
+                        formData.inventoryUom;
+                      const pUom = uoms.find((u) => String(u._id) === String(pUomId));
+                      return pUom?.uomCode ? ` / ${pUom.uomCode}` : '';
+                    })()}
+                  </strong>
+                  {formData.submittedPriceRemarks && (
+                    <span className="text-[11px] text-slate-600 ml-2">
+                      ({formData.submittedPriceRemarks})
+                    </span>
+                  )}
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                  Pending Approval
+                </span>
+              </div>
+            )}
 
           {isFilter && (
             <>

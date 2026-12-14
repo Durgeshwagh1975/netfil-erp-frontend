@@ -55,6 +55,7 @@ import {
   History,
   ArrowRightLeft,
   Activity,
+  IndianRupee,
 } from 'lucide-react';
 
 const MainLayout = () => {
@@ -350,6 +351,7 @@ const MainLayout = () => {
       '/goods-receipts': [{ label: 'Purchase & Procurement' }, { label: 'Goods Receipts (GRN)' }],
       '/quality-inspections': [{ label: 'Purchase & Procurement' }, { label: 'Quality Inspections (QA)' }],
       '/admin/approvals': [{ label: 'Administration' }, { label: 'Master Approvals' }],
+      '/raw-material-price-approvals': [{ label: 'Administration' }, { label: 'Raw Material Price Approvals' }],
     };
     return map[path] || [{ label: 'Workspace' }];
   };
@@ -371,6 +373,7 @@ const MainLayout = () => {
         { label: 'Role Management', path: '/roles', icon: Shield, permission: 'ROLE_VIEW' },
         { label: 'Departments', path: '/departments', icon: Building2, permission: 'DEPARTMENT_VIEW' },
         { label: 'Master Approvals', path: '/admin/approvals', icon: ShieldCheck, adminOnly: true },
+        { label: 'Raw Material Price Approvals', path: '/raw-material-price-approvals', icon: IndianRupee, permission: 'RAW_MATERIAL_PRICE_APPROVE' },
       ],
     },
     {
@@ -504,6 +507,7 @@ const MainLayout = () => {
     { label: 'Employee Tracking', path: '/employee-tracking', category: 'Organization', permission: 'employee_tracking.view' },
     { label: 'User Accounts', path: '/users', category: 'Security', permission: 'USER_VIEW' },
     { label: 'Role Management', path: '/roles', category: 'Security', permission: 'ROLE_VIEW' },
+    { label: 'Raw Material Price Approvals', path: '/raw-material-price-approvals', category: 'Administration', permission: 'RAW_MATERIAL_PRICE_APPROVE' },
   ].filter((item) => !item.hidden && (!item.permission || hasPermission(item.permission)));
 
 const filteredQuickJumps = quickJumpItems.filter((i) =>

@@ -50,6 +50,7 @@ const SupplierForm = lazy(() => import('./pages/suppliers/SupplierForm'));
 const SupplierDetail = lazy(() => import('./pages/suppliers/SupplierDetail'));
 const StoreList = lazy(() => import('./pages/store/StoreList'));
 const RawMaterialList = lazy(() => import('./pages/inventory/RawMaterialList'));
+const RawMaterialPriceApprovals = lazy(() => import('./pages/inventory/RawMaterialPriceApprovals'));
 const InventoryStockList = lazy(() => import('./pages/inventory/InventoryStockList'));
 const StockTransactionsList = lazy(() => import('./pages/inventory/StockTransactionsList'));
 const QualityInspectionList = lazy(() => import('./pages/quality/QualityInspectionList'));
@@ -488,6 +489,18 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Add Raw Material Error">
                           <RawMaterialList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Raw Material Price Review & Approval Route */}
+                  <Route element={<ProtectedRoute requiredPermission="RAW_MATERIAL_PRICE_APPROVE" />}>
+                    <Route
+                      path="/raw-material-price-approvals"
+                      element={
+                        <ErrorBoundary level="module" title="Raw Material Price Approvals Error">
+                          <RawMaterialPriceApprovals />
                         </ErrorBoundary>
                       }
                     />
