@@ -349,6 +349,44 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                 </div>
               )}
 
+              {isRawMaterialItem && (
+                <div>
+                  <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                    No. of Items Per Purchase Unit
+                  </div>
+                  <div className="text-xs font-mono font-bold text-slate-800 mt-0.5">
+                    {item.itemPerPurchaseUnit !== undefined &&
+                    item.itemPerPurchaseUnit !== null &&
+                    Number(item.itemPerPurchaseUnit) > 0
+                      ? item.itemPerPurchaseUnit
+                      : 1}
+                  </div>
+                </div>
+              )}
+
+              {isRawMaterialItem && (
+                <div>
+                  <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                    P-Cat Document (PDF)
+                  </div>
+                  <div className="text-xs font-semibold mt-0.5">
+                    {item.pCatUrl ? (
+                      <a
+                        href={item.pCatUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-700 hover:underline font-medium"
+                      >
+                        <FileText size={13} />
+                        <span>{item.pCatFileName || 'View P-Cat PDF'}</span>
+                      </a>
+                    ) : (
+                      <span className="text-slate-400 italic">Not uploaded</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {item.filterGrade && (
                 <div className="col-span-1 sm:col-span-3 bg-blue-50 border border-blue-100 rounded-md p-3 mt-1">
                   <div className="text-[11px] text-blue-800 uppercase font-bold mb-2 flex items-center gap-1.5">

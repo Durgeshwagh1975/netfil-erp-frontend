@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
+import { tryResolveItemFormSubcomponent } from "./helpers/loadItemSubcomponents.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -163,6 +164,7 @@ describe("Reusable MOC Master & Add Raw Material Form - Frontend", () => {
       module: modalMod,
       exports: modalMod.exports,
       setTimeout,
+      FormData: globalThis.FormData,
       window: { localStorage: { getItem: () => null } },
       require: (id) => {
         if (id === "react") return { ...hooks.React, default: hooks.React };
@@ -204,8 +206,28 @@ describe("Reusable MOC Master & Add Raw Material Form - Frontend", () => {
             ],
             useGetRawMaterialCategorySpecificationsQuery: () => ({ data: { specifications: [] } }),
             useCheckDuplicateRawMaterialMutation: () => [() => ({ unwrap: async () => ({ hasDuplicates: false, duplicates: [] }) })],
-            useCreateRawMaterialMutation: () => [(payload) => { rawCreatedPayloads.push(payload); return { unwrap: async () => ({ item: { _id: "rm-1", itemCode: "ITEM-000100", ...payload } }) }; }],
+            useCreateRawMaterialMutation: () => [
+              (payload) => {
+                const normalized = (payload && typeof payload.get === "function" && typeof payload.get("payload") === "string")
+                  ? JSON.parse(payload.get("payload"))
+                  : payload;
+                rawCreatedPayloads.push(normalized);
+                return { unwrap: async () => ({ item: { _id: "rm-1", itemCode: "ITEM-000100", ...normalized } }) };
+              },
+            ],
             useUploadRawMaterialImageMutation: () => [() => ({ unwrap: async () => ({}) })],
+            useUploadRawMaterialPCatMutation: () => [
+              () => ({
+                unwrap: async () => ({
+                  success: true,
+                  pCatUrl: "https://res.cloudinary.com/demo/raw/upload/netfil-erp/p-cat/ss316l-pcat.pdf",
+                  pCatPublicId: "netfil-erp/p-cat/ss316l-pcat",
+                  pCatFileName: "ss316l-pcat.pdf",
+                  pCatMimeType: "application/pdf",
+                  pCatFileSize: 1024,
+                }),
+              }),
+            ],
             useGetNextItemCodeQuery: () => ({ data: null }),
             useCreateItemMutation: () => [() => ({ unwrap: async () => ({}) })],
             useCheckDuplicateItemMutation: () => [() => ({ unwrap: async () => ({}) })],
@@ -245,6 +267,12 @@ describe("Reusable MOC Master & Add Raw Material Form - Frontend", () => {
         if (id === "../../components/drawing/DrawingSelector") return () => null;
         if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;
         if (id === "./components/itemFormConstants") return constMod.exports;
+        const subComp = tryResolveItemFormSubcomponent(id, {
+          React: hooks.React,
+          icons,
+          uiStubs,
+        });
+        if (subComp) return subComp;
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected ItemFormModal import: ${id}`);
       },
@@ -309,6 +337,8 @@ describe("Reusable MOC Master & Add Raw Material Form - Frontend", () => {
     nameInput.props.onChange({ target: { name: "itemName", value: "SS316L Plate" } });
     catSelect.props.onChange({ target: { value: "cat-raw" } });
     uomSelect.props.onChange({ target: { name: "inventoryUom", value: "uom-kg" } });
+    const pCatInput = collectNodes(tree, (n) => n.type === "input" && n.props.name === "pCatFile")[0];
+    await pCatInput.props.onChange({ target: { files: [{ name: "ss316l-pcat.pdf", type: "application/pdf", size: 1024 }] } });
     tree = renderModal();
 
     // Advance Step 2 -> Step 3 -> Step 4

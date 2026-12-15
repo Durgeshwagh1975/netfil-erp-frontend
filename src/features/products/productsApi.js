@@ -60,10 +60,10 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
     }),
     updateItem: builder.mutation({
-      query: ({ id, ...itemData }) => ({
+      query: ({ id, formData, data, ...itemData }) => ({
         url: `/items/${id}`,
         method: 'put',
-        data: itemData,
+        data: formData || data || itemData,
       }),
       invalidatesTags: (result, error, { id }) => [
         { type: 'Products', id },
@@ -114,6 +114,23 @@ export const productsApi = apiSlice.injectEndpoints({
         { type: 'Products', id },
         { type: 'Products', id: 'LIST' },
       ],
+    }),
+    uploadItemPCat: builder.mutation({
+      query: ({ id, formData }) => ({
+        url: id ? `/items/${id}/pcat` : '/items/upload-pcat',
+        method: id ? 'patch' : 'post',
+        data: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }),
+      invalidatesTags: (result, error, { id }) =>
+        id
+          ? [
+              { type: 'Products', id },
+              { type: 'Products', id: 'LIST' },
+            ]
+          : [],
     }),
     getItemSpecifications: builder.query({
       query: (itemId) => ({
@@ -192,6 +209,16 @@ export const productsApi = apiSlice.injectEndpoints({
     uploadRawMaterialImage: builder.mutation({
       query: ({ formData }) => ({
         url: '/raw-materials/upload-image',
+        method: 'post',
+        data: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }),
+    }),
+    uploadRawMaterialPCat: builder.mutation({
+      query: ({ formData }) => ({
+        url: '/raw-materials/upload-pcat',
         method: 'post',
         data: formData,
         headers: {
@@ -323,6 +350,8 @@ export const {
   useCheckDuplicateRawMaterialMutation,
   useCreateRawMaterialMutation,
   useUploadRawMaterialImageMutation,
+  useUploadRawMaterialPCatMutation,
+  useUploadItemPCatMutation,
   useSubmitRawMaterialPriceMutation,
   useGetRawMaterialPriceSubmissionsQuery,
   useGetRawMaterialPriceHistoryQuery,

@@ -362,4 +362,55 @@ export const hasRawMaterialCreateAccess = (user) => {
   );
 };
 
+export const RAW_MATERIAL_PCAT_REQUIRED_MESSAGE =
+  'P-Cat document is required to add a Raw Material.';
+export const RAW_MATERIAL_PCAT_INVALID_TYPE_MESSAGE =
+  'Only PDF files are allowed for P-Cat document.';
+export const RAW_MATERIAL_PCAT_MAX_BYTES = 15 * 1024 * 1024;
+
+export const ITEM_PER_PURCHASE_UNIT_INVALID_MESSAGE =
+  'No. of Items Per Purchase Unit must be a numeric value greater than 0.';
+
+export const validateItemPerPurchaseUnit = (value) => {
+  if (
+    value === '' ||
+    value === null ||
+    value === undefined ||
+    typeof value === 'boolean' ||
+    String(value).trim() === ''
+  ) {
+    return { valid: false, message: ITEM_PER_PURCHASE_UNIT_INVALID_MESSAGE };
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return { valid: false, message: ITEM_PER_PURCHASE_UNIT_INVALID_MESSAGE };
+  }
+  return { valid: true, message: '' };
+};
+
+export const validateRawMaterialPCatFile = (file) => {
+  if (!file) {
+    return { valid: false, message: RAW_MATERIAL_PCAT_REQUIRED_MESSAGE };
+  }
+
+  const fileName = String(file.name || '').trim().toLowerCase();
+  const mimeType = String(file.type || '').trim().toLowerCase();
+  const hasPdfExt = fileName.endsWith('.pdf');
+  const isPdfMime = !mimeType || mimeType === 'application/pdf' || mimeType === 'application/x-pdf';
+
+  if (!hasPdfExt || !isPdfMime) {
+    return { valid: false, message: RAW_MATERIAL_PCAT_INVALID_TYPE_MESSAGE };
+  }
+
+  if (typeof file.size === 'number' && file.size === 0) {
+    return { valid: false, message: RAW_MATERIAL_PCAT_INVALID_TYPE_MESSAGE };
+  }
+
+  if (typeof file.size === 'number' && file.size > RAW_MATERIAL_PCAT_MAX_BYTES) {
+    return { valid: false, message: 'P-Cat document file size must not exceed 15 MB.' };
+  }
+
+  return { valid: true, message: '' };
+};
+
 
