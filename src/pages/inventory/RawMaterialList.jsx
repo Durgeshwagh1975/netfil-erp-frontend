@@ -7,6 +7,7 @@ import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import ItemFormModal from '../items/ItemFormModal';
+import { formatItemCodeWithCategory } from '../../utils/itemListingFilters';
 import { Package, Plus, RefreshCw, Search, X } from 'lucide-react';
 
 const RawMaterialList = () => {
@@ -56,9 +57,9 @@ const RawMaterialList = () => {
       key: 'itemCode',
       header: 'Item Code',
       width: '140px',
-      render: (val) => (
+      render: (val, row) => (
         <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 text-xs">
-          {val}
+          {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
         </span>
       ),
     },
@@ -113,7 +114,8 @@ const RawMaterialList = () => {
   ];
 
   const handleCreated = (createdItem) => {
-    const codeLabel = createdItem?.itemCode ? ` (${createdItem.itemCode})` : '';
+    const displayCode = formatItemCodeWithCategory(createdItem?.itemCode, createdItem?.itemCategory?.categoryCode);
+    const codeLabel = displayCode ? ` (${displayCode})` : '';
     setSuccessMessage(`Raw Material "${createdItem?.itemName || ''}"${codeLabel} created successfully.`);
     refetch();
   };
