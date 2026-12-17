@@ -91,6 +91,7 @@ const ItemFormModal = ({
   currentUser = undefined,
   isAdminUser = undefined,
   rawMaterialOnly = false,
+  onOpenAhuCatalog = null,
 }) => {
   const isEditMode = !!item;
   const minStep = (isEditMode || rawMaterialOnly) ? 2 : 1;
@@ -1524,6 +1525,15 @@ const handleNextStep = () => {
     return;
   }
   setErrorMessage('');
+  if (currentStep === 1 && !isEditMode && !rawMaterialOnly && formData.productType === 'AHU') {
+    if (onClose) onClose();
+    if (onOpenAhuCatalog) {
+      onOpenAhuCatalog();
+    } else if (typeof window !== 'undefined') {
+      window.location.assign('/ahus');
+    }
+    return;
+  }
   if (currentStep < 4) {
     setCurrentStep((prev) => prev + 1);
   }

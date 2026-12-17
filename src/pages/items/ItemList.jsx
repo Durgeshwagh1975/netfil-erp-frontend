@@ -45,7 +45,7 @@ import {
   X
 } from 'lucide-react';
 
-const ItemList = () => {
+const ItemList = ({ onOpenAhuCatalog = null }) => {
   const { hasPermission, user = null, isAdmin = false } = useAuth();
 
   const canCreate = hasPermission('ITEM_CREATE');
@@ -794,6 +794,7 @@ const ItemList = () => {
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSuccess={fetchItemData}
+        onOpenAhuCatalog={onOpenAhuCatalog}
       />
 
       {/* Detail View Modal */}
