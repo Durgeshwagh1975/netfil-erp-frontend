@@ -99,3 +99,25 @@ export function hasActiveListingFilters({
     sortBy !== 'code_asc'
   );
 }
+
+/**
+ * Formats an itemCode for display by replacing a leading "ITEM-" prefix
+ * with the referenced categoryCode (spaces replaced with hyphens).
+ * Operational codes (ITEM-WO-*, ITEM-INV-*, ITEM-OBOM-*) and non-ITEM codes
+ * (e.g. NFB-0001, NFF-0001) are preserved unchanged.
+ */
+export function formatItemCodeWithCategory(itemCode, categoryCode) {
+  const code = String(itemCode || '').trim();
+  const formattedCategory = String(categoryCode || '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .toUpperCase();
+
+  if (!code || !formattedCategory) {
+    return code;
+  }
+
+  return /^ITEM-(?!WO-|INV-|OBOM-)/i.test(code)
+    ? code.replace(/^ITEM-/i, `${formattedCategory}-`)
+    : code;
+}

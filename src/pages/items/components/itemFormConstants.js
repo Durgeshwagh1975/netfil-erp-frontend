@@ -46,6 +46,31 @@ export const ITEM_GROUP_CARDS = [
   }
 ];
 
+export const isPurchaserUser = (user) => {
+  if (!user) return false;
+  const rolesArray = user.roles || (user.role ? [user.role] : []);
+  const isAdminUser = rolesArray.some((role) => {
+    const name = (typeof role === 'string' ? role : role?.roleName || '')
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '');
+    return name === 'admin' || name === 'superadmin' || name === 'administrator';
+  });
+  if (isAdminUser) return false;
+
+  const hasPurchaserRole = rolesArray.some((role) => {
+    const name = (typeof role === 'string' ? role : role?.roleName || '')
+      .toLowerCase()
+      .replace(/[_-]+/g, ' ')
+      .trim();
+    return /\b(purchas|procure)/.test(name);
+  });
+  const designation = (user.employee?.designation || '')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  return hasPurchaserRole || /\b(purchas|procure)/.test(designation);
+};
+
 // Temperature ranges and reference adhesive and gasket MOC mappings per requirements
 // Range string must be stored as the range itself (e.g. 20–70 °C), NOT converted to a number.
 export const TEMPERATURE_RANGE_OPTIONS = [

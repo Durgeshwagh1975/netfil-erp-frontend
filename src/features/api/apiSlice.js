@@ -12,10 +12,12 @@ export const apiSlice = createApi({
   tagTypes: [
     'Auth',
     'Employees',
+    'EmployeeTracking',
     'Departments',
     'Users',
     'Roles',
     'Products',
+    'RawMaterials',
     'ItemGroups',
     'ItemCategories',
     'Specifications',
@@ -44,6 +46,10 @@ export const apiSlice = createApi({
     'MaterialIssues',
     'ProductionExecutions',
     'QualityInspections',
+    'Ahus',
+    'AhuComponents',
+    'AhuFilterOptions',
+    'AhuMeta',
   ],
   endpoints: () => ({}),
 });
