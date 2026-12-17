@@ -100,10 +100,13 @@ const ItemFormModal = ({
   currentUser = undefined,
   isAdminUser = undefined,
   rawMaterialOnly = false,
+  filterOnly = false,
   canManageMoc = undefined,
+  onOpenAhuCatalog = null,
+  onOpenFilterCatalog = null,
 }) => {
   const isEditMode = !!item;
-  const minStep = (isEditMode || rawMaterialOnly) ? 2 : 1;
+  const minStep = (isEditMode || rawMaterialOnly || filterOnly) ? 2 : 1;
 
   // Restrict purchasers in Add New Item -> Select Item Group to Raw Material only
   const isPurchaser = useMemo(() => {
@@ -672,9 +675,11 @@ const ItemFormModal = ({
       } else {
         const pType = rawMaterialOnly
           ? 'RAW_ITEM'
-          : (isPurchaser && initialProductType && initialProductType !== 'RAW_ITEM'
-            ? ''
-            : (initialProductType || ''));
+          : filterOnly
+            ? 'FILTER'
+            : (isPurchaser && initialProductType && initialProductType !== 'RAW_ITEM'
+              ? ''
+              : (initialProductType || ''));
         setSelectedItemGroupId('');
         setIsMocManuallySelected(false);
         setMatchedFaceVelocityConfig(null);
@@ -746,7 +751,7 @@ const ItemFormModal = ({
         setIsGradeMicronLocked(false);
         setSelectedTempRangeId('');
         setShowAdvancedDetails(false);
-        setCurrentStep(rawMaterialOnly ? 2 : 1);
+        setCurrentStep((rawMaterialOnly || filterOnly) ? 2 : 1);
       }
 
       setDuplicateCheckState({
@@ -1765,6 +1770,20 @@ const ItemFormModal = ({
       return;
     }
     setErrorMessage('');
+    if (currentStep === 1 && !isEditMode && !rawMaterialOnly && !filterOnly && formData.productType === 'AHU') {
+      if (onClose) onClose();
+      if (onOpenAhuCatalog) {
+        onOpenAhuCatalog();
+      } else if (typeof window !== 'undefined') {
+        window.location.assign('/ahus');
+      }
+      return;
+    }
+    if (currentStep === 1 && !isEditMode && !rawMaterialOnly && !filterOnly && formData.productType === 'FILTER' && onOpenFilterCatalog) {
+      if (onClose) onClose();
+      onOpenFilterCatalog();
+      return;
+    }
     if (currentStep < 4) {
       setCurrentStep((prev) => prev + 1);
     }
@@ -2306,13 +2325,20 @@ const ItemFormModal = ({
         { num: 4, displayNum: 3, label: 'Review & Save' }
       ];
     }
+    if (filterOnly) {
+      return [
+        { num: 2, displayNum: 1, label: 'Filter Details' },
+        { num: 3, displayNum: 2, label: 'Filter Config' },
+        { num: 4, displayNum: 3, label: 'Review & Save' }
+      ];
+    }
     return [
       { num: 1, displayNum: 1, label: 'Item Group' },
       { num: 2, displayNum: 2, label: 'Item Details' },
       { num: 3, displayNum: 3, label: isFilter ? 'Filter Config' : 'Configuration' },
       { num: 4, displayNum: 4, label: 'Review & Save' }
     ];
-  }, [isFilter, rawMaterialOnly]);
+  }, [isFilter, rawMaterialOnly, filterOnly]);
 
   const isNextDisabled = useMemo(() => {
     if (submitting) return true;
@@ -2369,7 +2395,15 @@ const ItemFormModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditMode ? `Edit Item — ${formData.itemCode}` : (rawMaterialOnly ? 'Add Raw Material' : 'Add New Item')}
+      title={
+        isEditMode
+          ? `Edit Item — ${formData.itemCode}`
+          : rawMaterialOnly
+            ? 'Add Raw Material'
+            : filterOnly
+              ? 'Add Filter'
+              : 'Add New Item'
+      }
       maxWidth="840px"
       footer={
         <div className="flex items-center justify-between w-full">

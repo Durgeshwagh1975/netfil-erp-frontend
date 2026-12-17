@@ -13,6 +13,7 @@ import {
   formatRawMaterialAmount,
   resolveCatalogPriceDisplay,
 } from '../../utils/rawMaterialPriceHelper';
+import { getProductTypeLabel } from '../../utils/itemListingFilters';
 import { Edit, Sliders, Layers, Package, Scale, ShieldCheck, FileText, History, Maximize2, Wind, Trash2 } from 'lucide-react';
 
 const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }) => {
@@ -311,7 +312,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   Product Type
                 </div>
                 <div className="text-xs font-bold text-blue-800 mt-0.5">
-                  {item.productType === 'FILTER' ? 'Filter' : item.productType === 'COIL' ? 'Coil' : item.productType === 'AHU' ? 'AHU' : 'Raw Item'}
+                  {getProductTypeLabel(item.productType, item)}
                 </div>
               </div>
 

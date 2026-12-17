@@ -12,7 +12,8 @@ import {
   getVisibleListingFilters,
   handleItemTypeFilterChange,
   buildItemListingQueryArgs,
-  hasActiveListingFilters
+  hasActiveListingFilters,
+  getProductTypeBadgeConfig,
 } from '../../utils/itemListingFilters';
 import { resolveCatalogPriceDisplay } from '../../utils/rawMaterialPriceHelper';
 import { useAuth } from '../../context/AuthContext';
@@ -45,7 +46,7 @@ import {
   X
 } from 'lucide-react';
 
-const ItemList = () => {
+const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
   const { hasPermission, user = null, isAdmin = false } = useAuth();
 
   const canCreate = hasPermission('ITEM_CREATE');
@@ -347,14 +348,7 @@ const ItemList = () => {
       header: 'Product Type',
       width: '120px',
       render: (val, row) => {
-        const type = val || (row.filterGrade ? 'FILTER' : 'RAW_ITEM');
-        const labels = {
-          RAW_ITEM: { text: 'Raw Item', color: 'bg-slate-100 text-slate-700 border-slate-200' },
-          FILTER: { text: 'Filter', color: 'bg-blue-50 text-blue-700 border-blue-200' },
-          COIL: { text: 'Coil', color: 'bg-amber-50 text-amber-800 border-amber-200' },
-          AHU: { text: 'AHU', color: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-        };
-        const style = labels[type] || labels.RAW_ITEM;
+        const style = getProductTypeBadgeConfig(val, row);
         return (
           <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${style.color}`}>
             {style.text}
@@ -822,6 +816,8 @@ const ItemList = () => {
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSuccess={fetchItemData}
+        onOpenAhuCatalog={onOpenAhuCatalog}
+        onOpenFilterCatalog={onOpenFilterCatalog}
       />
 
       {/* Detail View Modal */}

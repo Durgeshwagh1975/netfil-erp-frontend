@@ -345,6 +345,12 @@ describe("Raw Material – No. of Items Per Purchase Unit - Frontend", () => {
             resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
           };
         }
+        if (id === "../../utils/itemListingFilters") {
+          return {
+            getProductTypeLabel: (pType) =>
+              pType === "FILTER" ? "Filter" : pType === "COIL" ? "Coil" : pType === "AHU" ? "AHU" : "Raw Item",
+          };
+        }
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected ItemDetailModal import: ${id}`);
       },
