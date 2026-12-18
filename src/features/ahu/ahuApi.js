@@ -44,7 +44,11 @@ export const ahuApi = apiSlice.injectEndpoints({
         method: 'post',
         data,
       }),
-      invalidatesTags: [{ type: 'Ahus', id: 'LIST' }],
+      invalidatesTags: [
+        { type: 'Ahus', id: 'LIST' },
+        { type: 'Products', id: 'LIST' },
+        'ItemNextCode',
+      ],
     }),
     updateAhu: builder.mutation({
       query: ({ id, ...data }) => ({
@@ -55,6 +59,8 @@ export const ahuApi = apiSlice.injectEndpoints({
       invalidatesTags: (result, error, { id }) => [
         { type: 'Ahus', id },
         { type: 'Ahus', id: 'LIST' },
+        { type: 'Products', id: 'LIST' },
+        'ItemNextCode',
       ],
     }),
     updateAhuStatus: builder.mutation({
@@ -66,6 +72,7 @@ export const ahuApi = apiSlice.injectEndpoints({
       invalidatesTags: (result, error, { id }) => [
         { type: 'Ahus', id },
         { type: 'Ahus', id: 'LIST' },
+        { type: 'Products', id: 'LIST' },
       ],
     }),
 
@@ -223,6 +230,80 @@ export const ahuApi = apiSlice.injectEndpoints({
       }),
       providesTags: [{ type: 'AhuFilterOptions', id: 'LIST' }],
     }),
+
+    // --- AHU Coil Types & Assignments (Independent of Components) ---
+    getAhuCoilTypes: builder.query({
+      query: (params = {}) => ({
+        url: '/ahus/coil-types',
+        method: 'get',
+        params,
+      }),
+      providesTags: [{ type: 'AhuCoilTypes', id: 'LIST' }],
+    }),
+    getAhuCoils: builder.query({
+      query: (ahuId) => ({
+        url: `/ahus/${ahuId}/coils`,
+        method: 'get',
+      }),
+      providesTags: (result, error, ahuId) => [{ type: 'Ahus', id: `COILS_${ahuId}` }],
+    }),
+    assignAhuCoil: builder.mutation({
+      query: ({ ahuId, ...data }) => ({
+        url: `/ahus/${ahuId}/coils`,
+        method: 'post',
+        data,
+      }),
+      invalidatesTags: (result, error, { ahuId }) => [
+        { type: 'Ahus', id: ahuId },
+        { type: 'Ahus', id: `COILS_${ahuId}` },
+        { type: 'Ahus', id: 'LIST' },
+      ],
+    }),
+    getAhuCoilDetail: builder.query({
+      query: ({ ahuId, coilId }) => ({
+        url: `/ahus/${ahuId}/coils/${coilId}/technical-details`,
+        method: 'get',
+      }),
+      providesTags: (result, error, { ahuId, coilId }) => [
+        { type: 'Ahus', id: `COIL_DETAIL_${ahuId}_${coilId}` },
+      ],
+    }),
+    createAhuCoilDetail: builder.mutation({
+      query: ({ ahuId, coilId, ...data }) => ({
+        url: `/ahus/${ahuId}/coils/${coilId}/technical-details`,
+        method: 'post',
+        data,
+      }),
+      invalidatesTags: (result, error, { ahuId, coilId }) => [
+        { type: 'Ahus', id: ahuId },
+        { type: 'Ahus', id: `COILS_${ahuId}` },
+        { type: 'Ahus', id: `COIL_DETAIL_${ahuId}_${coilId}` },
+      ],
+    }),
+    updateAhuCoilDetail: builder.mutation({
+      query: ({ ahuId, coilId, ...data }) => ({
+        url: `/ahus/${ahuId}/coils/${coilId}/technical-details`,
+        method: 'put',
+        data,
+      }),
+      invalidatesTags: (result, error, { ahuId, coilId }) => [
+        { type: 'Ahus', id: ahuId },
+        { type: 'Ahus', id: `COILS_${ahuId}` },
+        { type: 'Ahus', id: `COIL_DETAIL_${ahuId}_${coilId}` },
+      ],
+    }),
+    removeAhuCoil: builder.mutation({
+      query: ({ ahuId, coilId }) => ({
+        url: `/ahus/${ahuId}/coils/${coilId}`,
+        method: 'delete',
+      }),
+      invalidatesTags: (result, error, { ahuId, coilId }) => [
+        { type: 'Ahus', id: ahuId },
+        { type: 'Ahus', id: `COILS_${ahuId}` },
+        { type: 'Ahus', id: `COIL_DETAIL_${ahuId}_${coilId}` },
+        { type: 'Ahus', id: 'LIST' },
+      ],
+    }),
   }),
 });
 
@@ -230,6 +311,7 @@ export const {
   useGetAhuMetaQuery,
   useGetAhusQuery,
   useGetAhuByIdQuery,
+  useLazyGetAhuByIdQuery,
   useCreateAhuMutation,
   useUpdateAhuMutation,
   useUpdateAhuStatusMutation,
@@ -248,4 +330,11 @@ export const {
   useUpdateAhuComponentDetailMutation,
   useGetAhuFilterOptionsQuery,
   useLazyGetAhuFilterOptionsQuery,
+  useGetAhuCoilTypesQuery,
+  useGetAhuCoilsQuery,
+  useAssignAhuCoilMutation,
+  useGetAhuCoilDetailQuery,
+  useCreateAhuCoilDetailMutation,
+  useUpdateAhuCoilDetailMutation,
+  useRemoveAhuCoilMutation,
 } = ahuApi;

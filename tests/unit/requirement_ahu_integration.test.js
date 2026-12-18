@@ -170,6 +170,7 @@ describe("Requirement AHU integration", () => {
       }),
       true
     );
+    // Air Filter category shares FIN_GOOD group which lists FILTER, COIL, AHU -> must NOT match AHU
     assert.equal(
       reqConstants.isAhuItemCategory({
         categoryCode: "CAT_AIR_FILTER",
@@ -182,7 +183,7 @@ describe("Requirement AHU integration", () => {
     assert.equal(reqConstants.isAhuItemCategory({ categoryCode: "COIL", categoryName: "Coil" }), false);
   });
 
-  test("AhuEnquirySection displays only assigned components, handles missing backend AHU-coil API honestly, and blocks stale AHU data", async () => {
+  test("AhuEnquirySection displays only assigned components & coils, blocks stale AHU data, and handles missing coilAssignments cleanly", async () => {
     const hooks = createHooks();
     const ui = createMockUi(hooks.React);
     const icons = new Proxy({}, { get: (_t, p) => (pProps) => hooks.React.createElement("svg", { "data-icon": p, ...pProps }) });
@@ -218,7 +219,7 @@ describe("Requirement AHU integration", () => {
     assert.equal(staleTxt.includes("Old Stale AHU"), false);
     assert.equal(staleTxt.includes("Old Motor"), false);
 
-    // 2. Backend response matching feature/durgesh-purchase (no coilAssignments field returned)
+    // 2. Full AHU-1 loaded with partial component assignments (2 active + 1 inactive) & 2 coils
     const ahuOneMaster = {
       _id: "ahu-1",
       name: "Cleanroom Process AHU 5000",
@@ -263,6 +264,39 @@ describe("Requirement AHU integration", () => {
           technicalDetail: { _id: "d-3", make: "Inactive Heater Brand" },
         },
       ],
+      coilAssignments: [
+        {
+          _id: "coil-1",
+          status: "active",
+          coilType: { _id: "ct-chw", code: "CHW", name: "CHW Coil" },
+          coilTypeLabel: "CHW Coil",
+          technicalDetail: {
+            _id: "cd-1",
+            type: "CHILLED WATER COIL",
+            make: "NETFIL TECHNIK PVT. LTD.",
+            coilSizeInch: "24x36",
+            coilSizeMm: "610x914",
+            noOfFin: "12 FPI",
+            tubeExpansion: "HYDRAULIC BULLET EXPAND",
+            tubeMaterial: "COPPER",
+            finMaterial: "ALUMINIUM",
+            tubeDia: '1/2" OD',
+            coilTesting: "145 PSI",
+          },
+        },
+        {
+          _id: "coil-2",
+          status: "active",
+          coilType: {
+            _id: "ct-wws",
+            code: "WIRE_WOUND_STEAM",
+            name: "Wire Wound Steam Coil",
+            parentType: { _id: "ct-stm", code: "STEAM", name: "Steam Coil" },
+          },
+          coilTypeLabel: "Wire Wound Steam Coil",
+          technicalDetail: { _id: "cd-2", type: "WIRE WOUND STEAM COIL", make: "NETFIL STEAM" },
+        },
+      ],
     };
 
     queryState = { data: { ahu: ahuOneMaster }, isFetching: false, isError: false, error: null };
@@ -296,40 +330,20 @@ describe("Requirement AHU integration", () => {
     assert.equal(detailTxt.includes("Inactive Heater Brand"), false);
     assert.equal(detailTxt.includes("Magnehelic"), false);
 
-    // Honest missing AHU-coil API notice when backend does not return coilAssignments
-    assert.match(detailTxt, /AHU-Coil assignment retrieval is not available in the current backend AHU API/);
+    // Assigned coils ONLY (2; Steam subtype hierarchy preserved)
+    assert.match(detailTxt, /Assigned AHU Coils \(\s*2\s*\)/);
+    assert.match(detailTxt, /CHW Coil/);
+    assert.match(detailTxt, /Steam Coil — Wire Wound Steam Coil/);
+    assert.match(detailTxt, /Steam Subtype/);
+    assert.match(detailTxt, /NETFIL STEAM/);
     assert.equal(detailTxt.includes("Brine Coil"), false);
 
-    // Forward-compatibility check when coilAssignments IS supplied by backend
-    queryState = {
-      data: {
-        ahu: {
-          ...ahuOneMaster,
-          coilAssignments: [
-            {
-              _id: "coil-2",
-              status: "active",
-              coilType: {
-                _id: "ct-wws",
-                code: "WIRE_WOUND_STEAM",
-                name: "Wire Wound Steam Coil",
-                parentType: { _id: "ct-stm", code: "STEAM", name: "Steam Coil" },
-              },
-              coilTypeLabel: "Wire Wound Steam Coil",
-              technicalDetail: { type: "WIRE WOUND STEAM COIL", make: "NETFIL STEAM" },
-            },
-          ],
-        },
-      },
-      isFetching: false,
-      isError: false,
-      error: null,
-    };
+    // Honest missing AHU-coil API notice when backend does not return coilAssignments
+    const { coilAssignments: _ignoredCoils, ...ahuWithoutCoils } = ahuOneMaster;
+    queryState = { data: { ahu: ahuWithoutCoils }, isFetching: false, isError: false, error: null };
     hooks.reset();
-    const withCoilsTxt = textContent(AhuEnquirySection({ ahuId: "ahu-1", airflowInputUnit: "CMH", airflowInputValue: "5000" }));
-    assert.match(withCoilsTxt, /Assigned AHU Coils \(\s*1\s*\)/);
-    assert.match(withCoilsTxt, /Steam Coil — Wire Wound Steam Coil/);
-    assert.match(withCoilsTxt, /Steam Subtype/);
+    const noCoilsApiTxt = textContent(AhuEnquirySection({ ahuId: "ahu-1", airflowInputUnit: "CMH", airflowInputValue: "5000" }));
+    assert.match(noCoilsApiTxt, /AHU-Coil assignment retrieval is not available in the current backend AHU API/);
 
     // Conversion toggle button click switches unit to CFM without mutating master AHU
     queryState = { data: { ahu: ahuOneMaster }, isFetching: false, isError: false, error: null };
@@ -341,7 +355,13 @@ describe("Requirement AHU integration", () => {
     assert.equal(ahuOneMaster.cfm, 2942.89);
     assert.equal(ahuOneMaster.cmh, 5000);
 
-    // API error state
+    // Empty coils/components & error state checks
+    queryState = { data: { ahu: { _id: "ahu-3", name: "Bare AHU", componentAssignments: [], coilAssignments: [] } }, isFetching: false, isError: false, error: null };
+    hooks.reset();
+    const emptyTree = AhuEnquirySection({ ahuId: "ahu-3", airflowInputUnit: "CMH", airflowInputValue: "" });
+    const emptyTxt = textContent(emptyTree);
+    assert.match(emptyTxt, /No components assigned to this AHU/);
+    assert.match(emptyTxt, /No coils assigned to this AHU/);
     queryState = { data: null, isFetching: false, isError: true, error: { data: { message: "AHU permission denied" } } };
     hooks.reset();
     const errTree = AhuEnquirySection({ ahuId: "ahu-3" });
@@ -509,12 +529,14 @@ describe("Requirement AHU integration", () => {
       return RequirementFormModal({ isOpen: true, onClose: () => {}, onSuccess: () => {}, ...props });
     };
 
+    // Initial render: default (no AHU category selected) -> standard Filter form shown, AHU query skipped, AHU components absent
     let tree = renderModal({});
     assert.equal(collectNodes(tree, (n) => n.props?.["data-ahu-filter-bar"]).length, 0);
     assert.equal(collectNodes(tree, (n) => n.props?.["data-ahu-section"]).length, 0);
     assert.ok(textContent(tree).includes("Filter Construction Type"));
     assert.equal(ahuListCalls[ahuListCalls.length - 1].skip, true);
 
+    // Select party cli-1 (first search input is Party dropdown input)
     const partyOptions = () => collectNodes(tree, (n) => n.props?.className === "search-option-item");
     const inputs0 = collectNodes(tree, (n) => n.type === "input");
     inputs0[0].props.onFocus();
@@ -522,12 +544,15 @@ describe("Requirement AHU integration", () => {
     partyOptions()[0].props.onClick();
     tree = renderModal({});
 
+    // Switch Filter by Item Category -> AHU (AHU)
     const categorySelect = collectNodes(tree, (n) =>
       n.type === "select" && collectNodes(n, (o) => o.type === "option" && o.props.value === ahuCatId).length > 0
     )[0];
+    assert.ok(categorySelect);
     categorySelect.props.onChange({ target: { value: ahuCatId } });
     tree = renderModal({});
 
+    // Now AHU filters & section are rendered, Filter Construction Type is hidden, and useGetAhusQuery ran without cfm/cmh params
     const filterBars = collectNodes(tree, (n) => n.props?.["data-ahu-filter-bar"]);
     assert.equal(filterBars.length, 1);
     assert.equal(textContent(tree).includes("Filter Construction Type"), false);
@@ -537,13 +562,16 @@ describe("Requirement AHU integration", () => {
     assert.equal("cfm" in activeAhuQuery.params, false);
     assert.equal("cmh" in activeAhuQuery.params, false);
 
+    // Change AHU Type filter -> refreshes query & filters AHU list to Desiccant AHU
     filterBars[0].props.onFilterChange("ahuType", "DESICCANT_AHU");
     tree = renderModal({});
     assert.equal(ahuListCalls[ahuListCalls.length - 1].params.ahuType, "DESICCANT_AHU");
 
+    // Reset filter and open Required Item / Air Filter dropdown to pick Process AHU 5000 (ahu-1)
     collectNodes(tree, (n) => n.props?.["data-ahu-filter-bar"])[0].props.onResetFilters();
     tree = renderModal({});
     const itemSearchInput = collectNodes(tree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0];
+    assert.ok(itemSearchInput);
     itemSearchInput.props.onFocus();
     tree = renderModal({});
 
@@ -552,9 +580,11 @@ describe("Requirement AHU integration", () => {
     ahuDropdownRows[0].props.onClick();
     tree = renderModal({});
 
+    // AHU section now bound to ahu-1 & UOM auto-set to uom-set
     let ahuSection = collectNodes(tree, (n) => n.props?.["data-ahu-section"])[0];
     assert.equal(ahuSection.props.ahuId, "ahu-1");
 
+    // Set airflow requirement (5000 CMH -> 2942.89 CFM) and Quantity = 2
     ahuSection.props.onAirflowChange({
       unit: "CMH",
       value: "5000",
@@ -564,6 +594,7 @@ describe("Requirement AHU integration", () => {
     qtyInput.props.onChange({ target: { value: "2" } });
     tree = renderModal({});
 
+    // Submit Create
     const formNode = collectNodes(tree, (n) => n.type === "form")[0];
     await formNode.props.onSubmit({ preventDefault: () => {} });
     assert.equal(createdPayloads.length, 1);
@@ -578,6 +609,7 @@ describe("Requirement AHU integration", () => {
     assert.equal(createdPayloads[0].items[0].dimensions.requiredCfm, "2942.89");
     assert.equal(createdPayloads[0].items[0].dimensions.requiredCmh, "5000");
 
+    // Switch category away from AHU to FILTER, RAW_ITEM, and COIL -> restores non-AHU workflow cleanly
     for (const nonAhuCatId of [filterCatId, rawCatId, coilCatId]) {
       const catSelAfter = collectNodes(tree, (n) =>
         n.type === "select" && collectNodes(n, (o) => o.type === "option" && o.props.value === ahuCatId).length > 0
@@ -590,6 +622,7 @@ describe("Requirement AHU integration", () => {
       assert.equal(ahuListCalls[ahuListCalls.length - 1].skip, true);
     }
 
+    // Edit mode hydration restores saved AHU & airflow values, allows switching AHU and saving Update
     const hooksEdit = createHooks();
     const uiEdit = createMockUi(hooksEdit.React);
     const ReqFormModalEditMod = await loadJsxModule("src/pages/requirements/RequirementFormModal.jsx", (id) => {
@@ -668,6 +701,7 @@ describe("Requirement AHU integration", () => {
     assert.equal(editAhuSection.props.airflowInputUnit, "CFM");
     assert.equal(editAhuSection.props.airflowInputValue, "1000");
 
+    // Switch AHU to ahu-2 (Desiccant AHU 3000) -> clears previous airflow and rebinds ahu-2 + UOM uom-nos
     const editSearch = collectNodes(editTree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0];
     editSearch.props.onFocus();
     hooksEdit.reset();

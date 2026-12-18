@@ -550,15 +550,15 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             ahuName: fallbackAhuName,
             ahuSnapshot: resolvedAhuId
               ? {
-                _id: resolvedAhuId,
-                name: fallbackAhuName,
-                ahuType: rawDims.ahuType || '',
-                constructionType: rawDims.ahuConstructionType || '',
-                insulationType: rawDims.ahuInsulationType || '',
-                cfm: rawDims.ahuCfm ?? null,
-                cmh: rawDims.ahuCmh ?? null,
-                staticPressure: rawDims.ahuStaticPressure ?? null,
-              }
+                  _id: resolvedAhuId,
+                  name: fallbackAhuName,
+                  ahuType: rawDims.ahuType || '',
+                  constructionType: rawDims.ahuConstructionType || '',
+                  insulationType: rawDims.ahuInsulationType || '',
+                  cfm: rawDims.ahuCfm ?? null,
+                  cmh: rawDims.ahuCmh ?? null,
+                  staticPressure: rawDims.ahuStaticPressure ?? null,
+                }
               : null,
             ahuFilters: { ...INITIAL_AHU_FILTERS },
             airflowInputUnit,
@@ -673,15 +673,15 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           ahuName: fallbackAhuName,
           ahuSnapshot: resolvedAhuId
             ? {
-              _id: resolvedAhuId,
-              name: fallbackAhuName,
-              ahuType: rawDims.ahuType || '',
-              constructionType: rawDims.ahuConstructionType || '',
-              insulationType: rawDims.ahuInsulationType || '',
-              cfm: rawDims.ahuCfm ?? null,
-              cmh: rawDims.ahuCmh ?? null,
-              staticPressure: rawDims.ahuStaticPressure ?? null,
-            }
+                _id: resolvedAhuId,
+                name: fallbackAhuName,
+                ahuType: rawDims.ahuType || '',
+                constructionType: rawDims.ahuConstructionType || '',
+                insulationType: rawDims.ahuInsulationType || '',
+                cfm: rawDims.ahuCfm ?? null,
+                cmh: rawDims.ahuCmh ?? null,
+                staticPressure: rawDims.ahuStaticPressure ?? null,
+              }
             : null,
           ahuFilters: { ...INITIAL_AHU_FILTERS },
           airflowInputUnit,
@@ -962,7 +962,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
       const nextCategory = curItem.itemCategory || catalogItemCatId || ahuCat?._id || '';
       const canLinkCatalogItem = Boolean(
         matchedCatalogItem &&
-        (!nextCategory || !catalogItemCatId || String(catalogItemCatId) === String(nextCategory))
+          (!nextCategory || !catalogItemCatId || String(catalogItemCatId) === String(nextCategory))
       );
       const ahuUomId =
         ahuRecord.uom?._id ||
@@ -1045,11 +1045,11 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         itemCategory: nextCategoryId,
         ...(shouldClearCatalog
           ? {
-            item: '',
-            itemSearch: '',
-            saveToCatalog: false,
-            newItemName: '',
-          }
+              item: '',
+              itemSearch: '',
+              saveToCatalog: false,
+              newItemName: '',
+            }
           : {}),
       };
       return { ...prev, items: updated };
@@ -1491,7 +1491,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           : '';
         const validItemId =
           catalogDoc &&
-            (!itemObj.itemCategory || !catalogItemCatId || String(catalogItemCatId) === String(itemObj.itemCategory))
+          (!itemObj.itemCategory || !catalogItemCatId || String(catalogItemCatId) === String(itemObj.itemCategory))
             ? catalogDoc._id
             : null;
 
@@ -1903,49 +1903,49 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                 const selectedAhuLabel = selectedAhuRecord?.name || itemObj.ahuName || '';
                 const expectedAhuSearchLabel = selectedAhuRecord
                   ? (selectedAhuRecord.catalogItem?.itemCode
-                    ? `${selectedAhuRecord.catalogItem.itemCode} - ${selectedAhuRecord.name}`
-                    : (selectedAhuRecord.name || ''))
+                      ? `${selectedAhuRecord.catalogItem.itemCode} - ${selectedAhuRecord.name}`
+                      : (selectedAhuRecord.name || ''))
                   : '';
 
                 const filteredAhus = isAhuMode
                   ? ahus.filter((a) => {
-                    const f = itemObj.ahuFilters || {};
-                    if (f.ahuType && a.ahuType !== f.ahuType) return false;
-                    if (f.constructionType && a.constructionType !== f.constructionType) return false;
-                    if (f.insulationType && a.insulationType !== f.insulationType) return false;
-                    if (f.uom && String(a.uom?._id || a.uom || '') !== String(f.uom)) return false;
+                      const f = itemObj.ahuFilters || {};
+                      if (f.ahuType && a.ahuType !== f.ahuType) return false;
+                      if (f.constructionType && a.constructionType !== f.constructionType) return false;
+                      if (f.insulationType && a.insulationType !== f.insulationType) return false;
+                      if (f.uom && String(a.uom?._id || a.uom || '') !== String(f.uom)) return false;
 
-                    const term = (itemObj.itemSearch || '').trim().toLowerCase();
-                    if (!term) return true;
-                    if (expectedAhuSearchLabel && term === expectedAhuSearchLabel.toLowerCase()) {
-                      return true;
-                    }
-                    const name = (a.name || '').toLowerCase();
-                    const code = (a.catalogItem?.itemCode || '').toLowerCase();
-                    const catName = (a.catalogItem?.itemName || '').toLowerCase();
-                    const typeLabel = getOptionLabel(ahuTypeOptions, a.ahuType).toLowerCase();
-                    return (
-                      name.includes(term) ||
-                      code.includes(term) ||
-                      catName.includes(term) ||
-                      typeLabel.includes(term)
-                    );
-                  })
+                      const term = (itemObj.itemSearch || '').trim().toLowerCase();
+                      if (!term) return true;
+                      if (expectedAhuSearchLabel && term === expectedAhuSearchLabel.toLowerCase()) {
+                        return true;
+                      }
+                      const name = (a.name || '').toLowerCase();
+                      const code = (a.catalogItem?.itemCode || '').toLowerCase();
+                      const catName = (a.catalogItem?.itemName || '').toLowerCase();
+                      const typeLabel = getOptionLabel(ahuTypeOptions, a.ahuType).toLowerCase();
+                      return (
+                        name.includes(term) ||
+                        code.includes(term) ||
+                        catName.includes(term) ||
+                        typeLabel.includes(term)
+                      );
+                    })
                   : [];
 
                 const filteredItems = isAhuMode
                   ? []
                   : items.filter((i) => {
-                    if (itemObj.itemCategory) {
-                      const catId = typeof i.itemCategory === 'object' ? i.itemCategory?._id : i.itemCategory;
-                      if (catId && catId !== itemObj.itemCategory) return false;
-                    }
-                    if (!itemObj.itemSearch.trim()) return true;
-                    const term = itemObj.itemSearch.toLowerCase();
-                    const code = (i.itemCode || '').toLowerCase();
-                    const name = (i.itemName || '').toLowerCase();
-                    return code.includes(term) || name.includes(term);
-                  });
+                      if (itemObj.itemCategory) {
+                        const catId = typeof i.itemCategory === 'object' ? i.itemCategory?._id : i.itemCategory;
+                        if (catId && catId !== itemObj.itemCategory) return false;
+                      }
+                      if (!itemObj.itemSearch.trim()) return true;
+                      const term = itemObj.itemSearch.toLowerCase();
+                      const code = (i.itemCode || '').toLowerCase();
+                      const name = (i.itemName || '').toLowerCase();
+                      return code.includes(term) || name.includes(term);
+                    });
 
                 let summaryTitle = isAhuMode && selectedAhuLabel
                   ? selectedAhuLabel

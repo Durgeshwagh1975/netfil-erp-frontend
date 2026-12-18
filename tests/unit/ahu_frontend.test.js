@@ -440,6 +440,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         };
       }
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuCoilSection") return () => null;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuFormModal import: ${id}`);
     });
@@ -683,10 +684,11 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     let currentPerms = new Set(["AHU_VIEW", "AHU_COMPONENT_VIEW"]);
     const observedAhuQueries = [];
     const assignmentCalls = [];
+    const navigatedPaths = [];
 
     const AhuList = await compileJsx("src/pages/ahu/AhuList.jsx", (id) => {
       if (id === "react") return { ...hooks.React, default: hooks.React };
-      if (id === "react-router-dom") return { useNavigate: () => () => { } };
+      if (id === "react-router-dom") return { useNavigate: () => (p) => navigatedPaths.push(p) };
       if (id === "../../features/ahu/ahuApi") {
         return {
           useGetAhusQuery: (params) => {
@@ -759,6 +761,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       }
       if (id === "./AhuFormModal") return () => null;
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuCoilSection") return () => null;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuList import: ${id}`);
     });
@@ -771,12 +774,18 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(textContent(listTree).includes("Supply AHU 1"), true);
     assert.equal(observedAhuQueries[0].page, 1);
 
-    // Full AHU permissions: Add AHU and Edit visible
-    currentPerms = new Set(["AHU_VIEW", "AHU_CREATE", "AHU_EDIT", "AHU_STATUS", "AHU_COMPONENT_VIEW"]);
+    // Full AHU permissions: Add AHU and Edit visible; Items Catalog button navigates to /items when ITEM_VIEW is granted
+    currentPerms = new Set(["AHU_VIEW", "AHU_CREATE", "AHU_EDIT", "AHU_STATUS", "AHU_COMPONENT_VIEW", "ITEM_VIEW"]);
     hooks.reset();
     listTree = AhuList({});
+    assert.equal(textContent(listTree).includes("Items Catalog"), true);
     assert.equal(textContent(listTree).includes("Add AHU"), true);
     assert.equal(textContent(listTree).includes("Edit"), true);
+
+    const ahuBackBtn = collectNodes(listTree, (n) => n.type === "button" && textContent(n) === "Items Catalog")[0];
+    assert.ok(ahuBackBtn, "Expected Items Catalog back button in AhuList header");
+    ahuBackBtn.props.onClick();
+    assert.deepEqual(navigatedPaths, ["/items"]);
 
     // AhuComponentAssignmentModal: sync vs create-only
     const compHooks = createHooks();
@@ -984,6 +993,8 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
           useUploadItemImageMutation: () => [async () => ({})],
           useRemoveItemImageMutation: () => [async () => ({})],
           useGetRawMaterialFormDataQuery: () => ({ data: null, isLoading: false }),
+          useGetMocsQuery: () => ({ data: { mocs: [] }, isLoading: false, isFetching: false, error: null, refetch: () => {} }),
+          useCreateMocMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
           useGetRawMaterialCategorySpecificationsQuery: () => ({ data: null }),
           useCheckDuplicateRawMaterialMutation: () => [() => ({ unwrap: async () => ({}) })],
           useCreateRawMaterialMutation: () => [() => ({ unwrap: async () => ({}) })],
@@ -1035,9 +1046,15 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         };
       }
       if (id === "../../utils/filterCfmHelper") return cfmMod.exports;
+      if (id === "../../utils/rawMaterialPriceHelper") {
+        return { formatRawMaterialAmount: (v) => String(v ?? "") };
+      }
       if (id === "../../utils/itemListingFilters") return listingHelpers;
       if (id === "../../components/drawing/DrawingSelector") return () => null;
       if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;
+      if (id === "./components/RawMaterialFieldsSection") return () => null;
+      if (id === "./components/RawMaterialPCatField") return () => null;
+      if (id === "./components/ItemImageUploadField") return () => null;
       if (id === "./components/itemFormConstants") return constMod.exports;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected ItemFormModal import: ${id}`);

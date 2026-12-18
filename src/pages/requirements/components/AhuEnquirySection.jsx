@@ -12,34 +12,13 @@ import {
   getOptionLabel,
   formatSkinSpecLabel,
   getDetailKindForComponentCode,
+  getCoilDisplayLabel,
   extractApiErrorMessage,
 } from '../../ahu/ahuConstants';
 import {
   convertAirflow,
   isStrictAhuDetailMatching,
 } from './requirementFormConstants';
-
-const COIL_CODE_LABELS = {
-  CHW: 'CHW Coil',
-  BRINE: 'Brine Coil',
-  STEAM: 'Steam Coil',
-  WIRE_WOUND_STEAM: 'Wire Wound Steam Coil',
-  HOT_WATER: 'Hot Water Coil',
-  PRE_HEATER_STEAM: 'Pre-Heater Steam Coil',
-  DE_FREEZE: 'De-Freeze Coil',
-  THERMIC_FLUID: 'Thermic Fluid Coil',
-};
-
-const formatCoilTypeLabel = (coilTypeOrCode) => {
-  if (!coilTypeOrCode) return 'Coil';
-  if (typeof coilTypeOrCode === 'string') {
-    const code = coilTypeOrCode.trim().toUpperCase();
-    return COIL_CODE_LABELS[code] || code;
-  }
-  if (coilTypeOrCode.label) return coilTypeOrCode.label;
-  const code = String(coilTypeOrCode.code || '').trim().toUpperCase();
-  return coilTypeOrCode.displayName || coilTypeOrCode.name || COIL_CODE_LABELS[code] || code || 'Coil';
-};
 
 const displayValue = (val) => {
   if (val === null || val === undefined || String(val).trim() === '') return '—';
@@ -488,7 +467,7 @@ const AhuEnquirySection = ({
       {!matchedAhu && isFetching ? (
         <div className="flex items-center gap-2 p-4 bg-white border border-slate-200 rounded-md text-xs text-slate-600">
           <RefreshCw size={14} className="animate-spin text-blue-600" />
-          <span>Loading AHU specifications, assigned components, and coils...</span>
+          <span>Loading AHU specifications, assigned components, and assigned coils...</span>
         </div>
       ) : isError && !matchedAhu ? (
         <Alert
@@ -618,9 +597,9 @@ const AhuEnquirySection = ({
                 {activeCoils.map((coilAssign) => {
                   const coilType = coilAssign.coilType || {};
                   const code = String(coilType.code || '').trim().toUpperCase();
-                  const label = coilAssign.coilTypeLabel || formatCoilTypeLabel(coilType);
+                  const label = coilAssign.coilTypeLabel || getCoilDisplayLabel(coilType);
                   const parentLabel = coilType.parentType
-                    ? formatCoilTypeLabel(coilType.parentType)
+                    ? getCoilDisplayLabel(coilType.parentType)
                     : '';
                   const td = coilAssign.technicalDetail || null;
 

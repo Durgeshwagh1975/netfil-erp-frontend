@@ -32,6 +32,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sliders,
+  ArrowLeft,
 } from 'lucide-react';
 
 const AhuList = () => {
@@ -43,6 +44,7 @@ const AhuList = () => {
   const canChangeStatus = hasPermission('AHU_STATUS') || hasPermission('AHU_EDIT');
   const canViewUoms = hasPermission('UOM_VIEW');
   const canViewComponents = hasPermission('AHU_COMPONENT_VIEW') || hasPermission('AHU_VIEW');
+  const canViewItems = hasPermission('ITEM_VIEW');
 
   // Pagination & Filters
   const [page, setPage] = useState(1);
@@ -256,6 +258,22 @@ const AhuList = () => {
       ),
     },
     {
+      key: 'coilCount',
+      header: 'Coils',
+      width: '100px',
+      align: 'center',
+      render: (val, row) => (
+        <button
+          type="button"
+          onClick={() => navigate(`/ahus/${row._id}`)}
+          className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+          title="View and configure AHU coils"
+        >
+          {val ?? 0} assigned
+        </button>
+      ),
+    },
+    {
       key: 'isActive',
       header: 'Status',
       width: '100px',
@@ -322,6 +340,13 @@ const AhuList = () => {
         ]}
         actions={
           <>
+            <Button
+              variant="secondary"
+              icon={ArrowLeft}
+              onClick={() => (canViewItems ? navigate('/items') : navigate(-1))}
+            >
+              Items Catalog
+            </Button>
             {canViewComponents && (
               <Button
                 variant="secondary"
