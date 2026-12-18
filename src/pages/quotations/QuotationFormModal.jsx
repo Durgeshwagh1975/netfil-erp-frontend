@@ -35,7 +35,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
   // RTK Query Master Data and Mutations
   const { data: requirementsData, isLoading: loadingReqs } = useGetRequirementsQuery(
     { all: true },
-    { skip: !isOpen }
+    { skip: !isOpen, refetchOnMountOrArgChange: true }
   );
   const { data: itemsData, isLoading: loadingItems } = useGetProductsQuery(
     { typeFilter: 'MASTER', all: true },
@@ -54,6 +54,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   const { data: quotationDetailData, isLoading: loadingDetail } = useGetQuotationByIdQuery(quotation?._id, {
     skip: !isOpen || !isEdit || !quotation?._id,
+    refetchOnMountOrArgChange: true,
   });
 
   const [createQuotationMutation, { isLoading: creating }] = useCreateQuotationMutation();
@@ -339,13 +340,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     return requirements.find((r) => r._id === reqObj) || null;
   }, [quotationDetailData, requirements]);
 
+  const isEditingDraftQuotation = useMemo(() => {
+    if (!isEdit) return false;
+    const statusVal = quotationDetailData?.quotation?.status ?? quotation?.status ?? '';
+    return String(statusVal).toLowerCase() === 'draft';
+  }, [isEdit, quotationDetailData, quotation]);
+
   const missingReqItemsCount = useMemo(() => {
-    if (!isEdit || !linkedReq || !Array.isArray(linkedReq.items)) return 0;
+    if (!isEditingDraftQuotation || !linkedReq || !Array.isArray(linkedReq.items)) return 0;
     return Math.max(0, linkedReq.items.length - lineItems.length);
-  }, [isEdit, linkedReq, lineItems.length]);
+  }, [isEditingDraftQuotation, linkedReq, lineItems.length]);
 
   const handleSyncMissingRequirementItems = () => {
-    if (!linkedReq || !Array.isArray(linkedReq.items)) return;
+    if (!isEditingDraftQuotation || !linkedReq || !Array.isArray(linkedReq.items)) return;
     const startIndex = lineItems.length;
     const newReqItems = linkedReq.items.slice(startIndex);
     if (newReqItems.length === 0) return;
@@ -366,6 +373,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         setInitialItemIds(quotationDetailData.items.map((it) => it._id));
         const loadedLineItems = quotationDetailData.items.map((it) => ({
           _id: it._id,
+          requirementItemId: it.requirementItemId || null,
           item: it.item?._id || it.item || '',
           itemCategory: it.itemCategory?._id || it.itemCategory || '',
           description: it.description || '',
@@ -398,7 +406,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         let mergedLineItems = [...loadedLineItems];
         const reqObj = q.requirement;
         const linkedReqDoc = typeof reqObj === 'object' && reqObj?._id ? reqObj : requirements.find((r) => r._id === reqObj);
-        if (linkedReqDoc && Array.isArray(linkedReqDoc.items) && linkedReqDoc.items.length > loadedLineItems.length) {
+        if (String(q.status || '').toLowerCase() === 'draft' && linkedReqDoc && Array.isArray(linkedReqDoc.items) && linkedReqDoc.items.length > loadedLineItems.length) {
           const newReqItems = linkedReqDoc.items.slice(loadedLineItems.length);
           const newlyMapped = newReqItems.map((reqItem, offsetIdx) =>
             mapReqItemToLineItem(reqItem, loadedLineItems.length + offsetIdx, linkedReqDoc, items, uoms)
@@ -954,6 +962,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     try {
       const lineItemsPayload = lineItems.map((item) => ({
         _id: item._id || undefined,
+        requirementItemId: item.requirementItemId || undefined,
         item: item.item || null,
         itemCategory: item.itemCategory || null,
         description: item.description,
