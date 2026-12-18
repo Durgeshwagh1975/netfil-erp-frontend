@@ -11,7 +11,11 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import QuotationAmendmentModal from './QuotationAmendmentModal';
 import { calculateOuterFilterCfm, resolveOuterFilterSize } from '../../utils/filterCfmHelper';
-import { resolveQuotationCurrency, resolveModeOfTransportDisplay } from '../../utils/quotationCurrency';
+import {
+  resolveQuotationCurrency,
+  resolveModeOfTransportDisplay,
+  isGstApplicableForQuotation,
+} from '../../utils/quotationCurrency';
 import {
   Building2,
   Calendar,
@@ -508,73 +512,79 @@ const QuotationDetailModal = ({
   if (!isOpen) return null;
 
   const { code: displayCurrencyCode, symbol: currencySymbol } = resolveQuotationCurrency(displayQuotation);
+  const isGstApplicableDetail = isGstApplicableForQuotation(displayQuotation);
+  const displayGrandTotal = !displayQuotation
+    ? 0
+    : (!isGstApplicableDetail && Number(displayQuotation.taxAmount) > 0)
+  ? Math.max(0, Number(((displayQuotation.subtotal || 0) - (displayQuotation.discountAmount || 0) + (displayQuotation.pfAmount || 0) + (displayQuotation.freightAmount || 0)).toFixed(2)))
+  : (displayQuotation.grandTotal || 0);
 
-  const handleReleaseAction = async () => {
-    if (!quotation) return;
-    const confirmMsg = `Are you sure you want to RELEASE Quotation "${quotation.quotationNo}"? Once released, direct edits will be locked.`;
-    if (!window.confirm(confirmMsg)) return;
+const handleReleaseAction = async () => {
+  if (!quotation) return;
+  const confirmMsg = `Are you sure you want to RELEASE Quotation "${quotation.quotationNo}"? Once released, direct edits will be locked.`;
+  if (!window.confirm(confirmMsg)) return;
 
-    setActionError('');
-    try {
-      const res = await releaseQuotationMutation(quotation._id).unwrap();
-      if (res.success || res.quotation) {
-        if (onRelease) onRelease();
-      }
-    } catch (err) {
-      console.error('Failed to release quotation:', err);
-      setActionError(err?.data?.message || err?.message || 'Failed to release quotation');
+  setActionError('');
+  try {
+    const res = await releaseQuotationMutation(quotation._id).unwrap();
+    if (res.success || res.quotation) {
+      if (onRelease) onRelease();
     }
-  };
+  } catch (err) {
+    console.error('Failed to release quotation:', err);
+    setActionError(err?.data?.message || err?.message || 'Failed to release quotation');
+  }
+};
 
-  const handleAmendmentSuccess = () => {
-    setIsAmendModalOpen(false);
-    setSelectedRevisionNo(null);
-    try {
-      if (typeof refetch === 'function') refetch();
-    } catch {
-      // Safe catch if query is not currently active
-    }
-    if (onRelease) onRelease();
-  };
+const handleAmendmentSuccess = () => {
+  setIsAmendModalOpen(false);
+  setSelectedRevisionNo(null);
+  try {
+    if (typeof refetch === 'function') refetch();
+  } catch {
+    // Safe catch if query is not currently active
+  }
+  if (onRelease) onRelease();
+};
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return '—';
-    try {
-      return new Date(dateStr).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-    } catch (e) {
-      return String(dateStr);
-    }
-  };
+const formatDate = (dateStr) => {
+  if (!dateStr) return '—';
+  try {
+    return new Date(dateStr).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch (e) {
+    return String(dateStr);
+  }
+};
 
-  const getDeadlineBadge = (dateStr) => {
-    if (!dateStr) return null;
-    const target = new Date(dateStr);
-    if (isNaN(target.getTime())) return null;
-    const now = new Date();
-    const diffDays = Math.round((new Date(target.toDateString()) - new Date(now.toDateString())) / (24 * 60 * 60 * 1000));
-    if (diffDays < 0) {
-      return { text: `Overdue by ${Math.abs(diffDays)}d`, color: 'bg-rose-50 text-rose-700 border-rose-200' };
-    }
-    if (diffDays === 0) {
-      return { text: 'Due Today', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-    }
-    if (diffDays === 1) {
-      return { text: 'Due Tomorrow', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-    }
-    if (diffDays <= 4) {
-      return { text: `Due in ${diffDays}d`, color: 'bg-blue-50 text-blue-700 border-blue-200' };
-    }
-    return { text: `Upcoming (${diffDays}d)`, color: 'bg-slate-50 text-slate-700 border-slate-200' };
-  };
+const getDeadlineBadge = (dateStr) => {
+  if (!dateStr) return null;
+  const target = new Date(dateStr);
+  if (isNaN(target.getTime())) return null;
+  const now = new Date();
+  const diffDays = Math.round((new Date(target.toDateString()) - new Date(now.toDateString())) / (24 * 60 * 60 * 1000));
+  if (diffDays < 0) {
+    return { text: `Overdue by ${Math.abs(diffDays)}d`, color: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  if (diffDays === 0) {
+    return { text: 'Due Today', color: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
+  if (diffDays === 1) {
+    return { text: 'Due Tomorrow', color: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
+  if (diffDays <= 4) {
+    return { text: `Due in ${diffDays}d`, color: 'bg-blue-50 text-blue-700 border-blue-200' };
+  }
+  return { text: `Upcoming (${diffDays}d)`, color: 'bg-slate-50 text-slate-700 border-slate-200' };
+};
 
-  return (
-    <>
-      <Modal
-        isOpen={isOpen}
+return (
+  <>
+    <Modal
+      isOpen={isOpen}
       onClose={onClose}
       title={
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -801,7 +811,7 @@ const QuotationDetailModal = ({
                 Grand Total ({activeRevision?.revisionLabel})
               </div>
               <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--primary-700)' }}>
-                {currencySymbol}{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                {currencySymbol}{(displayGrandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </div>
             </div>
           </div>
@@ -987,8 +997,8 @@ const QuotationDetailModal = ({
                     {displayQuotation.discountRate > 0
                       ? ` (${displayQuotation.discountRate}%)`
                       : displayQuotation.subtotal > 0
-                      ? ` (${Number(((displayQuotation.discountAmount / displayQuotation.subtotal) * 100).toFixed(2))}%)`
-                      : ''}
+                        ? ` (${Number(((displayQuotation.discountAmount / displayQuotation.subtotal) * 100).toFixed(2))}%)`
+                        : ''}
                     :
                   </span>
                   <span>- {currencySymbol}{displayQuotation.discountAmount.toFixed(2)}</span>
@@ -1006,18 +1016,22 @@ const QuotationDetailModal = ({
                   <span>+ {currencySymbol}{displayQuotation.freightAmount.toFixed(2)}</span>
                 </div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', borderTop: '1px solid var(--gray-200)', paddingTop: '6px' }}>
-                <span>Taxable Amount:</span>
-                <strong>{currencySymbol}{(displayQuotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: 'var(--primary-700)' }}>
-                <span>{displayQuotation.taxName || 'Tax'} ({displayQuotation.taxRate || 0}%):</span>
-                <span>+ {currencySymbol}{(displayQuotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-              </div>
+                { isGstApplicableDetail && (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', borderTop: '1px solid var(--gray-200)', paddingTop: '6px' }}>
+                      <span>Taxable Amount:</span>
+                      <strong>{currencySymbol}{(displayQuotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: 'var(--primary-700)' }}>
+                      <span>{displayQuotation.taxName || 'GST'} ({displayQuotation.taxRate || 0}%):</span>
+                      <span>+ {currencySymbol}{(displayQuotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </>
+                )}
               <div
                 style={{
                   display: 'flex',
-                  justify: 'space-between',
+                  justifyContent: 'space-between',
                   marginTop: '8px',
                   borderTop: '2px solid var(--gray-400)',
                   paddingTop: '8px',
@@ -1026,7 +1040,7 @@ const QuotationDetailModal = ({
               >
                 <strong>Grand Total:</strong>
                 <strong style={{ color: 'var(--primary-700)' }}>
-                  {currencySymbol}{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  {currencySymbol}{(displayGrandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </strong>
               </div>
             </div>
@@ -1264,168 +1278,129 @@ const QuotationDetailModal = ({
               {revisionsList.map((rev) => {
                 const isActive = activeRevision?.revisionNo === rev.revisionNo;
                 const isCurrent = rev.isCurrent;
-                const revTotal = rev.headerSnapshot?.grandTotal ?? 0;
+                const revSnap = rev.headerSnapshot || {};
+                const revTotal = rev.isCurrent
+                  ? displayGrandTotal
+                  : (!isGstApplicableForQuotation(revSnap) && Number(revSnap.taxAmount) > 0)
+              ? Math.max(0, Number(((revSnap.subtotal || 0) - (revSnap.discountAmount || 0) + (revSnap.pfAmount || 0) + (revSnap.freightAmount || 0)).toFixed(2)))
+              : (revSnap.grandTotal ?? 0);
 
-                return (
-                  <div
-                    key={rev.revisionNo}
-                    style={{
-                      padding: '12px 14px',
-                      background: isActive
-                        ? isCurrent
-                          ? '#f0fdf4'
-                          : '#fffbeb'
-                        : 'var(--gray-50)',
-                      border: isActive
-                        ? isCurrent
-                          ? '1.5px solid #86efac'
-                          : '1.5px solid #fde047'
-                        : '1px solid var(--gray-200)',
-                      borderRadius: '8px',
-                      transition: 'all 0.15s ease-in-out',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span
-                            className="font-mono"
-                            style={{
-                              fontSize: '13px',
-                              fontWeight: 700,
-                              color: 'var(--gray-900)',
-                            }}
-                          >
-                            {rev.revisionLabel}
-                          </span>
-                          <span style={{ color: 'var(--gray-400)' }}>|</span>
-                          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--gray-800)' }}>
-                            {rev.title}
-                          </span>
+              return (
+              <div
+                key={rev.revisionNo}
+                style={{
+                  padding: '12px 14px',
+                  background: isActive
+                    ? isCurrent
+                      ? '#f0fdf4'
+                      : '#fffbeb'
+                    : 'var(--gray-50)',
+                  border: isActive
+                    ? isCurrent
+                      ? '1.5px solid #86efac'
+                      : '1.5px solid #fde047'
+                    : '1px solid var(--gray-200)',
+                  borderRadius: '8px',
+                  transition: 'all 0.15s ease-in-out',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          color: 'var(--gray-900)',
+                        }}
+                      >
+                        {rev.revisionLabel}
+                      </span>
+                      <span style={{ color: 'var(--gray-400)' }}>|</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--gray-800)' }}>
+                        {rev.title}
+                      </span>
 
-                          {/* Status Badge */}
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
-                              textTransform: 'uppercase',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: isCurrent ? '#dcfce7' : '#f1f5f9',
-                              color: isCurrent ? '#15803d' : '#64748b',
-                              border: isCurrent ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
-                            }}
-                          >
-                            {rev.statusBadge}
-                          </span>
+                      {/* Status Badge */}
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          backgroundColor: isCurrent ? '#dcfce7' : '#f1f5f9',
+                          color: isCurrent ? '#15803d' : '#64748b',
+                          border: isCurrent ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
+                        }}
+                      >
+                        {rev.statusBadge}
+                      </span>
 
-                          {/* Active viewing badge */}
-                          {isActive && (
-                            <span
-                              style={{
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: isCurrent ? '#15803d' : '#b45309',
-                                color: '#ffffff',
-                              }}
-                            >
-                              Currently Viewing
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Revision Meta */}
-                        <div
+                      {/* Active viewing badge */}
+                      {isActive && (
+                        <span
                           style={{
-                            fontSize: '12px',
-                            color: 'var(--gray-600)',
-                            marginTop: '4px',
-                            display: 'flex',
-                            gap: '12px',
-                            flexWrap: 'wrap',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: isCurrent ? '#15803d' : '#b45309',
+                            color: '#ffffff',
                           }}
                         >
-                          <span>Created: <strong>{formatDate(rev.date)}</strong></span>
-                          <span>By: <strong>{rev.createdBy}</strong></span>
-                          <span>Total: <strong style={{ color: 'var(--primary-700)' }}>{resolveQuotationCurrency(rev.headerSnapshot || quotation).symbol}{Number(revTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
-                        </div>
+                          Currently Viewing
+                        </span>
+                      )}
+                    </div>
 
-                        {/* Amendment Reason & Remarks */}
-                        {rev.reason && rev.reason !== 'Original Quotation' && (
-                          <div style={{ fontSize: '12px', color: 'var(--gray-700)', marginTop: '4px' }}>
-                            <span style={{ fontWeight: 600 }}>Reason: </span>
-                            <span>{rev.reason}</span>
-                          </div>
-                        )}
-                        {rev.remarks && (
-                          <div style={{ fontSize: '11.5px', color: 'var(--gray-500)', marginTop: '2px', fontStyle: 'italic' }}>
-                            Note: {rev.remarks}
-                          </div>
-                        )}
+                    {/* Revision Meta */}
+                    <div
+                      style={{
+                        fontSize: '12px',
+                        color: 'var(--gray-600)',
+                        marginTop: '4px',
+                        display: 'flex',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>Created: <strong>{formatDate(rev.date)}</strong></span>
+                      <span>By: <strong>{rev.createdBy}</strong></span>
+                      <span>Total: <strong style={{ color: 'var(--primary-700)' }}>{resolveQuotationCurrency(rev.headerSnapshot || quotation).symbol}{Number(revTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
+                    </div>
+
+                    {/* Amendment Reason & Remarks */}
+                    {rev.reason && rev.reason !== 'Original Quotation' && (
+                      <div style={{ fontSize: '12px', color: 'var(--gray-700)', marginTop: '4px' }}>
+                        <span style={{ fontWeight: 600 }}>Reason: </span>
+                        <span>{rev.reason}</span>
                       </div>
+                    )}
+                    {rev.remarks && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--gray-500)', marginTop: '2px', fontStyle: 'italic' }}>
+                        Note: {rev.remarks}
+                      </div>
+                    )}
+                  </div>
 
-                      {/* Action buttons */}
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                        {isActive ? (
-                          !isCurrent && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRevisionNo(null)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '4px 8px',
-                                fontSize: '11.5px',
-                                fontWeight: 600,
-                                color: 'var(--primary-700)',
-                                background: '#ffffff',
-                                border: '1px solid var(--primary-300)',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                              title="Return to Current Quotation"
-                            >
-                              <ArrowLeft size={12} /> Return to Current
-                            </button>
-                          )
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRevisionNo(isCurrent ? null : rev.revisionNo)}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '4px 8px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              color: 'var(--gray-700)',
-                              background: '#ffffff',
-                              border: '1px solid var(--gray-300)',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                            }}
-                            title={`View Details for ${rev.revisionLabel}`}
-                          >
-                            <Eye size={12} /> View Details
-                          </button>
-                        )}
-
+                  {/* Action buttons */}
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    {isActive ? (
+                      !isCurrent && (
                         <button
                           type="button"
-                          onClick={() => printQuotationPdf(quotation._id, rev.revisionNo)}
+                          onClick={() => setSelectedRevisionNo(null)}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -1439,14 +1414,58 @@ const QuotationDetailModal = ({
                             borderRadius: '4px',
                             cursor: 'pointer',
                           }}
-                          title={`Download PDF for ${rev.revisionLabel}`}
+                          title="Return to Current Quotation"
                         >
-                          <Download size={12} /> Download PDF
+                          <ArrowLeft size={12} /> Return to Current
                         </button>
-                      </div>
-                    </div>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRevisionNo(isCurrent ? null : rev.revisionNo)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '4px 8px',
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          color: 'var(--gray-700)',
+                          background: '#ffffff',
+                          border: '1px solid var(--gray-300)',
+                          borderRadius: '4px',
+                          cursor: 'pointer',
+                        }}
+                        title={`View Details for ${rev.revisionLabel}`}
+                      >
+                        <Eye size={12} /> View Details
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => printQuotationPdf(quotation._id, rev.revisionNo)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 8px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color: 'var(--primary-700)',
+                        background: '#ffffff',
+                        border: '1px solid var(--primary-300)',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                      }}
+                      title={`Download PDF for ${rev.revisionLabel}`}
+                    >
+                      <Download size={12} /> Download PDF
+                    </button>
                   </div>
-                );
+                </div>
+              </div>
+              );
               })}
             </div>
           </div>
@@ -1461,8 +1480,8 @@ const QuotationDetailModal = ({
         onSuccess={handleAmendmentSuccess}
       />
     )}
-    </>
-  );
+  </>
+);
 };
 
 export default QuotationDetailModal;

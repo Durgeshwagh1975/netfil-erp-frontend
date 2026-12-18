@@ -24,7 +24,12 @@ import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
 import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield } from 'lucide-react';
 import QuotationRateSuggestion from './QuotationRateSuggestion';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
-import { resolveQuotationCurrency, buildTransportModeOptions } from '../../utils/quotationCurrency';
+import {
+  resolveQuotationCurrency,
+  buildTransportModeOptions,
+  isGstApplicableForQuotation,
+  roundToTwoDecimals,
+} from '../../utils/quotationCurrency';
 
 const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, initialRequirement = null }) => {
   const isEdit = Boolean(quotation && quotation._id);
@@ -131,6 +136,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     discountRate: 0,
     taxName: 'GST',
     taxRate: 18,
+    lastDomesticTaxName: 'GST',
+    lastDomesticTaxRate: 18,
     paymentTerms: '',
     deliveryTerms: '',
     leadTimeTerms: '',
@@ -442,8 +449,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           pfAmount: q.pfAmount || 0,
           freightAmount: q.freightAmount || 0,
           discountRate: calcRate,
-          taxName: q.taxName || 'GST',
-          taxRate: q.taxRate || 0,
+          taxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : '',
+          taxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 0,
+          lastDomesticTaxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : 'GST',
+          lastDomesticTaxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 18,
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
@@ -472,8 +481,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           pfAmount: q.pfAmount || 0,
           freightAmount: q.freightAmount || 0,
           discountRate: 0,
-          taxName: q.taxName || 'GST',
-          taxRate: q.taxRate || 0,
+          taxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : '',
+          taxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 0,
+          lastDomesticTaxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : 'GST',
+          lastDomesticTaxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 18,
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
@@ -685,7 +696,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             }));
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     populateLineItemsFromRequirement(targetReq, items, uoms);
@@ -723,7 +734,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               }));
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     }
   }, [isOpen, formData.client, formData.clientName, requirements, triggerGetClients]);
@@ -901,18 +912,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     const dRate = Number(formData.discountRate) || 0;
     const discountRate = Math.min(100, Math.max(0, dRate));
-    const discountAmount = subtotal > 0 && discountRate > 0 ? (subtotal * discountRate) / 100 : 0;
+    const discountAmount = subtotal > 0 && discountRate > 0 ? roundToTwoDecimals((subtotal * discountRate) / 100) : 0;
 
     const pf = Number(formData.pfAmount) || 0;
     const freight = Number(formData.freightAmount) || 0;
-    const tRate = Number(formData.taxRate) || 0;
+    const gstApplicable = isGstApplicableForQuotation(formData.quotationType);
+    const tRate = gstApplicable ? Math.max(0, Number(formData.taxRate) || 0) : 0;
 
-    const taxableAmount = Math.max(0, subtotal - discountAmount + pf + freight);
-    const taxAmount = tRate > 0 ? (taxableAmount * tRate) / 100 : 0;
-    const grandTotal = Math.max(0, taxableAmount + taxAmount);
+    const taxableAmount = roundToTwoDecimals(Math.max(0, subtotal - discountAmount + pf + freight));
+    const taxAmount = gstApplicable && tRate > 0 ? roundToTwoDecimals((taxableAmount * tRate) / 100) : 0;
+    const grandTotal = roundToTwoDecimals(Math.max(0, taxableAmount + taxAmount));
 
-    return { subtotal, discountRate, discountAmount, taxableAmount, taxAmount, grandTotal };
-  }, [lineItems, formData.pfAmount, formData.freightAmount, formData.discountRate, formData.taxRate]);
+    return { subtotal: roundToTwoDecimals(subtotal), discountRate, discountAmount, taxableAmount, taxAmount, grandTotal };
+  }, [lineItems, formData.pfAmount, formData.freightAmount, formData.discountRate, formData.taxRate, formData.quotationType]);
 
   // Form Submit Handler
   const handleSubmit = async (e) => {
@@ -995,6 +1007,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       }));
 
       const isExportPayload = String(formData.quotationType || '').trim().toLowerCase() === 'export';
+      const gstApplicablePayload = isGstApplicableForQuotation(formData.quotationType);
       const headerPayload = {
         client: formData.client,
         requirement: formData.requirement,
@@ -1010,19 +1023,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         pfAmount: Number(formData.pfAmount) || 0,
         freightAmount: Number(formData.freightAmount) || 0,
         discountAmount: Number(totals.discountAmount) || 0,
-        taxName: formData.taxName,
-        taxRate: Number(formData.taxRate) || 0,
+        taxName: gstApplicablePayload ? formData.taxName : '',
+        taxRate: gstApplicablePayload ? (Number(formData.taxRate) || 0) : 0,
         paymentTerms: formData.paymentTerms,
         deliveryTerms: formData.deliveryTerms,
         leadTimeTerms: formData.leadTimeTerms,
         generalTerms: formData.generalTerms,
         ...(isExportPayload
           ? {
-              modeOfTransportTerm: formData.modeOfTransportTerm || null,
-              modeOfTransportCode: formData.modeOfTransportCode || '',
-              modeOfTransportName: formData.modeOfTransportName || '',
-              modeOfTransport: formData.modeOfTransportCode || formData.modeOfTransport || '',
-            }
+            modeOfTransportTerm: formData.modeOfTransportTerm || null,
+            modeOfTransportCode: formData.modeOfTransportCode || '',
+            modeOfTransportName: formData.modeOfTransportName || '',
+            modeOfTransport: formData.modeOfTransportCode || formData.modeOfTransport || '',
+          }
           : {}),
         remarks: formData.remarks,
         items: lineItemsPayload,
@@ -1140,11 +1153,34 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   value={formData.quotationType}
                   onChange={(e) => {
                     const nextType = e.target.value;
-                    setFormData((prev) => ({
-                      ...prev,
-                      quotationType: nextType,
-                      currency: resolveQuotationCurrency(nextType).code,
-                    }));
+                    setFormData((prev) => {
+                      const prevGstApplicable = isGstApplicableForQuotation(prev.quotationType);
+                      const nextGstApplicable = isGstApplicableForQuotation(nextType);
+                      let nextTaxRate = prev.taxRate;
+                      let nextTaxName = prev.taxName;
+                      let nextLastDomesticRate = prev.lastDomesticTaxRate ?? 18;
+                      let nextLastDomesticName = prev.lastDomesticTaxName || 'GST';
+
+                      if (prevGstApplicable && !nextGstApplicable) {
+                        nextLastDomesticRate = prev.taxRate === '' || prev.taxRate === null || prev.taxRate === undefined ? 18 : prev.taxRate;
+                        nextLastDomesticName = prev.taxName || 'GST';
+                        nextTaxRate = 0;
+                        nextTaxName = '';
+                      } else if (!prevGstApplicable && nextGstApplicable) {
+                        nextTaxRate = nextLastDomesticRate !== '' && nextLastDomesticRate !== null && nextLastDomesticRate !== undefined ? nextLastDomesticRate : 18;
+                        nextTaxName = nextLastDomesticName || 'GST';
+                      }
+
+                      return {
+                        ...prev,
+                        quotationType: nextType,
+                        currency: resolveQuotationCurrency(nextType).code,
+                        taxRate: nextTaxRate,
+                        taxName: nextTaxName,
+                        lastDomesticTaxRate: nextLastDomesticRate,
+                        lastDomesticTaxName: nextLastDomesticName,
+                      };
+                    });
                   }}
                 >
                   <option value="domestic">Domestic</option>
@@ -1474,11 +1510,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                     </div>
 
                     {/* Protection Guard Add-on Option */}
-                    <div className={`col-span-12 rounded-xl border p-3 transition-all ${
-                      line.guard?.hasGuard 
-                        ? 'bg-blue-50/70 border-blue-200 shadow-2xs' 
+                    <div className={`col-span-12 rounded-xl border p-3 transition-all ${line.guard?.hasGuard
+                        ? 'bg-blue-50/70 border-blue-200 shadow-2xs'
                         : 'bg-slate-50/60 border-slate-200/80 hover:border-slate-300'
-                    }`}>
+                      }`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="flex items-center gap-2.5 cursor-pointer select-none">
                           <input
@@ -1528,11 +1563,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                                     key={mat}
                                     type="button"
                                     onClick={() => handleGuardChange(idx, 'material', mat)}
-                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${
-                                      isSelected
+                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
                                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                    }`}
+                                      }`}
                                   >
                                     <span>{mat === 'SS304' ? 'SS304' : 'Alu'}</span>
                                   </button>
@@ -1559,11 +1593,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                                     key={side}
                                     type="button"
                                     onClick={() => handleGuardChange(idx, 'sides', side)}
-                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${
-                                      isSelected
+                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
                                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                    }`}
+                                      }`}
                                   >
                                     <span>{side}</span>
                                   </button>
@@ -1671,32 +1704,36 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 )}
               </div>
 
-              <div>
-                <label className="form-label">Tax Name</label>
-                <Input
-                  type="text"
-                  placeholder="e.g. GST, IGST"
-                  value={formData.taxName}
-                  onChange={(e) => setFormData({ ...formData, taxName: e.target.value })}
-                />
-              </div>
+              {isGstApplicableForQuotation(formData.quotationType) && (
+                <div>
+                  <label className="form-label">Tax Name</label>
+                  <Input
+                    type="text"
+                    placeholder="e.g. GST, IGST"
+                    value={formData.taxName}
+                    onChange={(e) => setFormData({ ...formData, taxName: e.target.value })}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center mt-2">
-              <div className="lg:col-span-1">
-                <label className="form-label">Tax Rate (%)</label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="e.g. 18"
-                  value={formData.taxRate === 0 || formData.taxRate === '0' ? '' : formData.taxRate}
-                  onChange={(e) => setFormData({ ...formData, taxRate: sanitizeNumberInput(e.target.value) })}
-                />
-              </div>
+              {isGstApplicableForQuotation(formData.quotationType) && (
+                <div className="lg:col-span-1">
+                  <label className="form-label">Tax Rate (%)</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="e.g. 5, 12, 18, 28"
+                    value={formData.taxRate === '' || formData.taxRate === null || formData.taxRate === undefined ? '' : formData.taxRate}
+                    onChange={(e) => setFormData({ ...formData, taxRate: sanitizeNumberInput(e.target.value) })}
+                  />
+                </div>
+              )}
 
               {/* Real-time calculated Commercial Summary Box */}
-              <div className="lg:col-span-2 grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+              <div className={`${isGstApplicableForQuotation(formData.quotationType) ? 'lg:col-span-2 grid-cols-2 md:grid-cols-5' : 'lg:col-span-3 grid-cols-3'} grid gap-2 text-xs`}>
                 <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-slate-500 text-[10px] block font-medium">Subtotal:</span>
                   <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
@@ -1705,14 +1742,18 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   <span className="text-amber-700 text-[10px] block font-medium">Discount:</span>
                   <div className="text-xs font-bold text-amber-900 mt-0.5">-{currencySymbol}{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
-                  <span className="text-slate-500 text-[10px] block font-medium">Taxable:</span>
-                  <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                </div>
-                <div className="p-2.5 bg-sky-50 rounded-lg border border-sky-100">
-                  <span className="text-sky-700 text-[10px] block font-medium">Tax Amount:</span>
-                  <div className="text-xs font-bold text-sky-800 mt-0.5">{currencySymbol}{totals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                </div>
+                {isGstApplicableForQuotation(formData.quotationType) && (
+                  <>
+                    <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
+                      <span className="text-slate-500 text-[10px] block font-medium">Taxable:</span>
+                      <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                    </div>
+                    <div className="p-2.5 bg-sky-50 rounded-lg border border-sky-100">
+                      <span className="text-sky-700 text-[10px] block font-medium">Tax Amount ({Number(formData.taxRate) || 0}%):</span>
+                      <div className="text-xs font-bold text-sky-800 mt-0.5">{currencySymbol}{totals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                    </div>
+                  </>
+                )}
                 <div className="p-2.5 bg-emerald-50 rounded-lg border border-emerald-100 col-span-2 md:col-span-1">
                   <span className="text-emerald-700 text-[10px] block font-medium">Grand Total:</span>
                   <div className="text-xs font-bold text-emerald-950 mt-0.5">
