@@ -32,7 +32,12 @@ import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
 import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw } from 'lucide-react';
 import QuotationRateSuggestion from './QuotationRateSuggestion';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
-import { resolveQuotationCurrency, buildTransportModeOptions } from '../../utils/quotationCurrency';
+import {
+  resolveQuotationCurrency,
+  buildTransportModeOptions,
+  isGstApplicableForQuotation,
+  roundToTwoDecimals,
+} from '../../utils/quotationCurrency';
 import {
   AHU_TYPE_OPTIONS,
   AHU_CONSTRUCTION_TYPE_OPTIONS,
@@ -83,6 +88,7 @@ export const createEmptyLineItem = ({ uomId = '', group = 'FILTER', category = '
   const isService = String(category || '').toLowerCase() === 'service';
   const resolvedGroup = isService ? 'SERVICE' : (normalizeGroupCode(group) || 'FILTER');
   return {
+    requirementItemId: null,
     item: '',
     itemGroup: resolvedGroup,
     ahuId: '',
@@ -460,9 +466,11 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     let remarksText = reqItem.remarks || selectedReq?.remarks || '';
 
+    const reqItemIdVal = reqItem._id || reqItem.requirementItemId || null;
     if (inferredGroup === 'SERVICE') {
       return {
         ...createEmptyLineItem({ uomId, group: 'SERVICE', category: 'service' }),
+        requirementItemId: reqItemIdVal,
         description,
         quantity: qty,
         uom: uomId,
@@ -487,6 +495,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       }
       return {
         ...createEmptyLineItem({ uomId, group: 'AHU', category: 'product' }),
+        requirementItemId: reqItemIdVal,
         item: itemId,
         ahuId,
         itemCategory: itemCatId,
@@ -511,6 +520,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     if (inferredGroup === 'COIL' || inferredGroup === 'RAW_ITEM') {
       return {
         ...createEmptyLineItem({ uomId, group: inferredGroup, category: 'product' }),
+        requirementItemId: reqItemIdVal,
         item: itemId,
         itemCategory: itemCatId,
         description,
@@ -600,6 +610,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const filterGradeVariant = reqItem.filterGradeVariant || reqItem.dimensions?.filterGradeVariant || itemObj?.gradeVariant?.variantId || itemObj?.filterGradeVariant || '';
 
     return {
+      requirementItemId: reqItemIdVal,
       item: itemId,
       itemGroup: 'FILTER',
       ahuId: '',
@@ -713,6 +724,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           const detectedGroup = detectLineGroup(it, items, q.quotationCategory || 'product');
           return {
             _id: it._id,
+            requirementItemId: it.requirementItemId || null,
             item: it.item?._id || it.item || '',
             itemGroup: detectedGroup,
             ahuId: it.dimensions?.ahuId || '',
@@ -1164,9 +1176,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     const skinText = source.constructionType === 'DOUBLE_SKIN'
       ? [
-          source.outerSkinSpecification ? `Outer: ${formatSkinSpecLabel(source.outerSkinSpecification)}` : '',
-          source.innerSkinSpecification ? `Inner: ${formatSkinSpecLabel(source.innerSkinSpecification)}` : '',
-        ].filter(Boolean).join(', ')
+        source.outerSkinSpecification ? `Outer: ${formatSkinSpecLabel(source.outerSkinSpecification)}` : '',
+        source.innerSkinSpecification ? `Inner: ${formatSkinSpecLabel(source.innerSkinSpecification)}` : '',
+      ].filter(Boolean).join(', ')
       : (source.singleSkinSpecification ? `Skin: ${formatSkinSpecLabel(source.singleSkinSpecification)}` : '');
 
     const compNames = Array.isArray(fullAhuDoc?.componentAssignments)
@@ -1413,7 +1425,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           return next;
         });
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const handleAhuCmhOverride = (index, rawCmh) => {
@@ -1513,7 +1525,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               return next;
             });
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       return;
     }
@@ -1874,6 +1886,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
         return {
           _id: item._id || undefined,
+          requirementItemId: item.requirementItemId || null,
           itemGroupType: groupType,
           lineType: groupType === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
           item: isServiceQuotation ? null : (item.item || null),
@@ -2201,793 +2214,791 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   : [];
 
                 return (
-                <div
-                  key={idx}
-                  className="p-4 border border-slate-200 rounded-xl bg-white shadow-xs hover:border-slate-300 transition-all space-y-3 relative overflow-hidden"
-                >
-                  <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 -mx-4 -mt-4 px-4 py-2.5 rounded-t-xl border-b border-slate-200/80 mb-2">
-                    <div className="flex items-center space-x-2">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                        Line #{idx + 1}
-                      </span>
-                      {isServiceQuotation ? (
-                        <span className="text-[10px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded border border-sky-200">
-                          Service Line
+                  <div
+                    key={idx}
+                    className="p-4 border border-slate-200 rounded-xl bg-white shadow-xs hover:border-slate-300 transition-all space-y-3 relative overflow-hidden"
+                  >
+                    <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 -mx-4 -mt-4 px-4 py-2.5 rounded-t-xl border-b border-slate-200/80 mb-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                          Line #{idx + 1}
                         </span>
-                      ) : (line.item || line.ahuId) ? (
-                        <span className="text-[10px] font-medium text-slate-600 bg-slate-200/70 px-2 py-0.5 rounded">
-                          {activeGroup === 'AHU' ? 'AHU Master' : activeGroup === 'RAW_ITEM' ? 'Raw Master' : activeGroup === 'COIL' ? 'Coil Master' : 'Catalog Item'}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {!isServiceQuotation && (
-                        <div
-                          className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden"
-                          role="group"
-                          aria-label={`Line ${idx + 1} Item Group`}
-                        >
-                          {QUOTATION_LINE_GROUPS.map((grp) => {
-                            const isSelected = activeGroup === grp.value;
-                            return (
-                              <button
-                                key={grp.value}
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() => handleLineGroupChange(idx, grp.value)}
-                                className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${
-                                  isSelected
-                                    ? 'bg-indigo-600 text-white'
-                                    : 'bg-white text-slate-700 hover:bg-slate-100'
-                                }`}
-                              >
-                                {grp.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {lineItems.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => handleRemoveLineItem(idx)}
-                          className="text-red-600 hover:text-red-700 hover:bg-red-50 text-xs px-2 py-0.5"
-                        >
-                          <Trash2 size={13} className="mr-1" /> Remove Line
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Group-specific Item Master Filters (Product Quotations Only) */}
-                  {!isServiceQuotation && (
-                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg p-2.5 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-700">
-                          {activeGroup === 'AHU' && 'AHU Catalog Filters'}
-                          {activeGroup === 'FILTER' && 'Filter Catalog Filters'}
-                          {activeGroup === 'COIL' && 'Coil Catalog Filters'}
-                          {activeGroup === 'RAW_ITEM' && 'Raw Item Catalog Filters'}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-slate-500">
-                            {filteredOptions.length} matching {activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw' : activeGroup.charAt(0) + activeGroup.slice(1).toLowerCase()} record{filteredOptions.length === 1 ? '' : 's'}
+                        {isServiceQuotation ? (
+                          <span className="text-[10px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded border border-sky-200">
+                            Service Line
                           </span>
-                          {hasActiveLineFilters && (
-                            <button
-                              type="button"
-                              onClick={() => handleLineFilterReset(idx)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                        ) : (line.item || line.ahuId) ? (
+                          <span className="text-[10px] font-medium text-slate-600 bg-slate-200/70 px-2 py-0.5 rounded">
+                            {activeGroup === 'AHU' ? 'AHU Master' : activeGroup === 'RAW_ITEM' ? 'Raw Master' : activeGroup === 'COIL' ? 'Coil Master' : 'Catalog Item'}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {!isServiceQuotation && (
+                          <div
+                            className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden"
+                            role="group"
+                            aria-label={`Line ${idx + 1} Item Group`}
+                          >
+                            {QUOTATION_LINE_GROUPS.map((grp) => {
+                              const isSelected = activeGroup === grp.value;
+                              return (
+                                <button
+                                  key={grp.value}
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  onClick={() => handleLineGroupChange(idx, grp.value)}
+                                  className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${isSelected
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-white text-slate-700 hover:bg-slate-100'
+                                    }`}
+                                >
+                                  {grp.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {lineItems.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => handleRemoveLineItem(idx)}
+                            className="text-red-600 hover:text-red-700 hover:bg-red-50 text-xs px-2 py-0.5"
+                          >
+                            <Trash2 size={13} className="mr-1" /> Remove Line
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Group-specific Item Master Filters (Product Quotations Only) */}
+                    {!isServiceQuotation && (
+                      <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg p-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-700">
+                            {activeGroup === 'AHU' && 'AHU Catalog Filters'}
+                            {activeGroup === 'FILTER' && 'Filter Catalog Filters'}
+                            {activeGroup === 'COIL' && 'Coil Catalog Filters'}
+                            {activeGroup === 'RAW_ITEM' && 'Raw Item Catalog Filters'}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-slate-500">
+                              {filteredOptions.length} matching {activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw' : activeGroup.charAt(0) + activeGroup.slice(1).toLowerCase()} record{filteredOptions.length === 1 ? '' : 's'}
+                            </span>
+                            {hasActiveLineFilters && (
+                              <button
+                                type="button"
+                                onClick={() => handleLineFilterReset(idx)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                <RotateCcw size={10} />
+                                <span>Reset</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+                          <Input
+                            type="text"
+                            placeholder={`Search ${activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw item' : activeGroup.toLowerCase()}...`}
+                            value={lineFilters.search}
+                            onChange={(e) => handleLineFilterChange(idx, 'search', e.target.value)}
+                            className="text-xs bg-white"
+                          />
+
+                          {activeGroup === 'AHU' && (
+                            <>
+                              <Select
+                                value={lineFilters.ahuType}
+                                onChange={(e) => handleLineFilterChange(idx, 'ahuType', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="AHU Type Filter"
+                              >
+                                <option value="">All AHU Types</option>
+                                {ahuTypeFilterOptions.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.constructionType}
+                                onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="AHU Construction Filter"
+                              >
+                                <option value="">All Construction</option>
+                                {ahuConstructionFilterOptions.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.insulationType}
+                                onChange={(e) => handleLineFilterChange(idx, 'insulationType', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="AHU Insulation Filter"
+                              >
+                                <option value="">All Insulation</option>
+                                {ahuInsulationFilterOptions.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.uom}
+                                onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="AHU UOM Filter"
+                              >
+                                <option value="">All UOMs</option>
+                                {uoms.map((u) => (
+                                  <option key={u._id} value={u._id}>{u.uomCode}</option>
+                                ))}
+                              </Select>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  placeholder="CMH"
+                                  value={lineFilters.cmh}
+                                  onChange={(e) => handleLineFilterChange(idx, 'cmh', e.target.value)}
+                                  className="text-xs bg-white"
+                                />
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  placeholder="CFM"
+                                  value={lineFilters.cfm}
+                                  onChange={(e) => handleLineFilterChange(idx, 'cfm', e.target.value)}
+                                  className="text-xs bg-white"
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {activeGroup === 'FILTER' && (
+                            <>
+                              <Select
+                                value={lineFilters.filterGrade}
+                                onChange={(e) => handleLineFilterChange(idx, 'filterGrade', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Filter Grade Filter"
+                              >
+                                <option value="">All Grades</option>
+                                {(filterMasterOptions.grades || []).map((g) => (
+                                  <option key={g._id} value={g._id}>
+                                    {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
+                                  </option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.constructionType}
+                                onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Filter Construction Filter"
+                              >
+                                <option value="">All Construction</option>
+                                {(filterMasterOptions.constructionTypes || ['BOX', 'FLANGE']).map((ct) => (
+                                  <option key={ct} value={ct}>{ct}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.moc}
+                                onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Filter MOC Filter"
+                              >
+                                <option value="">All MOC</option>
+                                {(filterMasterOptions.mocOptions || []).map((m) => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.temperatureRange}
+                                onChange={(e) => handleLineFilterChange(idx, 'temperatureRange', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Filter Temperature Filter"
+                              >
+                                <option value="">All Temperatures</option>
+                                {(filterMasterOptions.temperatureOptions || []).map((t) => (
+                                  <option key={t} value={t}>{t}</option>
+                                ))}
+                              </Select>
+                            </>
+                          )}
+
+                          {activeGroup === 'COIL' && (
+                            <Select
+                              value={lineFilters.coilType}
+                              onChange={(e) => handleLineFilterChange(idx, 'coilType', e.target.value)}
+                              className="text-xs bg-white col-span-2"
+                              aria-label="Coil Type Filter"
                             >
-                              <RotateCcw size={10} />
-                              <span>Reset</span>
-                            </button>
+                              <option value="">All Coil Types</option>
+                              {coilTypesList.map((ct) => (
+                                <option key={ct._id || ct.code} value={ct._id || ct.code}>
+                                  {ct.name || ct.displayName || ct.code} ({ct.code})
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+
+                          {activeGroup === 'RAW_ITEM' && (
+                            <>
+                              <Select
+                                value={lineFilters.itemCategory}
+                                onChange={(e) => handleLineFilterChange(idx, 'itemCategory', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Raw Category Filter"
+                              >
+                                <option value="">All Categories</option>
+                                {rawMaterialOptions.categories.map((c) => (
+                                  <option key={c._id} value={c._id}>{c.categoryName}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.moc}
+                                onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Raw MOC Filter"
+                              >
+                                <option value="">All MOC</option>
+                                {rawMaterialOptions.mocs.map((m) => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={lineFilters.uom}
+                                onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
+                                className="text-xs bg-white"
+                                aria-label="Raw UOM Filter"
+                              >
+                                <option value="">All UOMs</option>
+                                {(filterMasterOptions.uoms || uoms).map((u) => (
+                                  <option key={u._id} value={u._id}>{u.uomCode}</option>
+                                ))}
+                              </Select>
+                            </>
                           )}
                         </div>
                       </div>
+                    )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+                    {isServiceQuotation && (
+                      <div className="bg-sky-50/70 border border-sky-200/80 rounded-lg px-3 py-2 text-[11px] text-sky-900 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">Service Quotation Workflow</span>
+                        <span className="text-sky-700">
+                          {selectedRequirementObj?.type === 'service' && selectedRequirementObj?.serviceDescription
+                            ? `Enquiry Service: ${selectedRequirementObj.serviceDescription}`
+                            : 'Enter service description, HSN, quantity, UOM, remarks, and manual rate.'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-12 gap-3 items-start">
+                      {/* Item Master / AHU Master Select (Hidden in Service Quotation) */}
+                      {!isServiceQuotation && (
+                        <div className="col-span-12 md:col-span-6 lg:col-span-4 space-y-2">
+                          <div>
+                            <label className="form-label text-[11px] font-medium text-slate-700">
+                              {activeGroup === 'AHU' ? 'AHU Master' : 'Item Master'}
+                            </label>
+                            {activeGroup === 'AHU' ? (
+                              <Select
+                                value={line.ahuId || ''}
+                                onChange={(e) => handleAhuSelect(idx, e.target.value)}
+                                className="w-full text-xs"
+                              >
+                                <option value="">Custom Item</option>
+                                {filteredOptions.map((ahu) => (
+                                  <option key={ahu._id} value={ahu._id}>
+                                    {ahu.name} {ahu.cmh ? `(${ahu.cmh} CMH)` : ''} - {getOptionLabel(AHU_TYPE_OPTIONS, ahu.ahuType)}
+                                  </option>
+                                ))}
+                                {line.ahuId && !filteredOptions.some((a) => String(a._id) === String(line.ahuId)) && (
+                                  <option value={line.ahuId}>
+                                    {line.dimensions?.ahuName || line.description || 'Selected AHU'}
+                                  </option>
+                                )}
+                              </Select>
+                            ) : (
+                              <Select
+                                value={line.item}
+                                onChange={(e) => handleItemSelect(idx, e.target.value)}
+                                className="w-full text-xs"
+                              >
+                                <option value="">Custom Item</option>
+                                {filteredOptions.map((it) => (
+                                  <option key={it._id} value={it._id}>
+                                    {it.itemName} ({it.itemCode})
+                                  </option>
+                                ))}
+                                {line.item && !filteredOptions.some((i) => String(i._id) === String(line.item)) && (
+                                  <option value={line.item}>
+                                    {line.description || 'Selected Item'}
+                                  </option>
+                                )}
+                              </Select>
+                            )}
+                          </div>
+
+                          {activeGroup === 'COIL' && selectedCoilDetails.length > 1 && (
+                            <div>
+                              <label className="form-label text-[10px] font-medium text-amber-800">
+                                Coil Classification / Specification
+                              </label>
+                              <Select
+                                value={line.coilDetailId || ''}
+                                onChange={(e) => handleCoilDetailSelect(idx, e.target.value)}
+                                className="w-full text-xs"
+                              >
+                                {selectedCoilDetails.map((cd) => (
+                                  <option key={cd._id} value={cd._id}>
+                                    {cd.coilType?.name || cd.coilType?.displayName || cd.coilType?.code}
+                                  </option>
+                                ))}
+                              </Select>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Description */}
+                      <div className={isServiceQuotation ? 'col-span-12 md:col-span-8 lg:col-span-9' : 'col-span-12 md:col-span-6 lg:col-span-5'}>
+                        <label className="form-label text-[11px] font-medium text-slate-700">Description *</label>
                         <Input
                           type="text"
-                          placeholder={`Search ${activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw item' : activeGroup.toLowerCase()}...`}
-                          value={lineFilters.search}
-                          onChange={(e) => handleLineFilterChange(idx, 'search', e.target.value)}
-                          className="text-xs bg-white"
+                          placeholder={isServiceQuotation ? 'Service Description' : 'Item Description'}
+                          value={line.description}
+                          onChange={(e) => handleLineItemChange(idx, 'description', e.target.value)}
+                          className="w-full text-xs"
+                          required
                         />
-
-                        {activeGroup === 'AHU' && (
-                          <>
-                            <Select
-                              value={lineFilters.ahuType}
-                              onChange={(e) => handleLineFilterChange(idx, 'ahuType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU Type Filter"
-                            >
-                              <option value="">All AHU Types</option>
-                              {ahuTypeFilterOptions.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.constructionType}
-                              onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU Construction Filter"
-                            >
-                              <option value="">All Construction</option>
-                              {ahuConstructionFilterOptions.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.insulationType}
-                              onChange={(e) => handleLineFilterChange(idx, 'insulationType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU Insulation Filter"
-                            >
-                              <option value="">All Insulation</option>
-                              {ahuInsulationFilterOptions.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.uom}
-                              onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU UOM Filter"
-                            >
-                              <option value="">All UOMs</option>
-                              {uoms.map((u) => (
-                                <option key={u._id} value={u._id}>{u.uomCode}</option>
-                              ))}
-                            </Select>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <Input
-                                type="number"
-                                min="0"
-                                placeholder="CMH"
-                                value={lineFilters.cmh}
-                                onChange={(e) => handleLineFilterChange(idx, 'cmh', e.target.value)}
-                                className="text-xs bg-white"
-                              />
-                              <Input
-                                type="number"
-                                min="0"
-                                placeholder="CFM"
-                                value={lineFilters.cfm}
-                                onChange={(e) => handleLineFilterChange(idx, 'cfm', e.target.value)}
-                                className="text-xs bg-white"
-                              />
-                            </div>
-                          </>
-                        )}
-
-                        {activeGroup === 'FILTER' && (
-                          <>
-                            <Select
-                              value={lineFilters.filterGrade}
-                              onChange={(e) => handleLineFilterChange(idx, 'filterGrade', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter Grade Filter"
-                            >
-                              <option value="">All Grades</option>
-                              {(filterMasterOptions.grades || []).map((g) => (
-                                <option key={g._id} value={g._id}>
-                                  {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
-                                </option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.constructionType}
-                              onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter Construction Filter"
-                            >
-                              <option value="">All Construction</option>
-                              {(filterMasterOptions.constructionTypes || ['BOX', 'FLANGE']).map((ct) => (
-                                <option key={ct} value={ct}>{ct}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.moc}
-                              onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter MOC Filter"
-                            >
-                              <option value="">All MOC</option>
-                              {(filterMasterOptions.mocOptions || []).map((m) => (
-                                <option key={m} value={m}>{m}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.temperatureRange}
-                              onChange={(e) => handleLineFilterChange(idx, 'temperatureRange', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter Temperature Filter"
-                            >
-                              <option value="">All Temperatures</option>
-                              {(filterMasterOptions.temperatureOptions || []).map((t) => (
-                                <option key={t} value={t}>{t}</option>
-                              ))}
-                            </Select>
-                          </>
-                        )}
-
-                        {activeGroup === 'COIL' && (
-                          <Select
-                            value={lineFilters.coilType}
-                            onChange={(e) => handleLineFilterChange(idx, 'coilType', e.target.value)}
-                            className="text-xs bg-white col-span-2"
-                            aria-label="Coil Type Filter"
-                          >
-                            <option value="">All Coil Types</option>
-                            {coilTypesList.map((ct) => (
-                              <option key={ct._id || ct.code} value={ct._id || ct.code}>
-                                {ct.name || ct.displayName || ct.code} ({ct.code})
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-
-                        {activeGroup === 'RAW_ITEM' && (
-                          <>
-                            <Select
-                              value={lineFilters.itemCategory}
-                              onChange={(e) => handleLineFilterChange(idx, 'itemCategory', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Raw Category Filter"
-                            >
-                              <option value="">All Categories</option>
-                              {rawMaterialOptions.categories.map((c) => (
-                                <option key={c._id} value={c._id}>{c.categoryName}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.moc}
-                              onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Raw MOC Filter"
-                            >
-                              <option value="">All MOC</option>
-                              {rawMaterialOptions.mocs.map((m) => (
-                                <option key={m} value={m}>{m}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.uom}
-                              onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Raw UOM Filter"
-                            >
-                              <option value="">All UOMs</option>
-                              {(filterMasterOptions.uoms || uoms).map((u) => (
-                                <option key={u._id} value={u._id}>{u.uomCode}</option>
-                              ))}
-                            </Select>
-                          </>
-                        )}
                       </div>
-                    </div>
-                  )}
 
-                  {isServiceQuotation && (
-                    <div className="bg-sky-50/70 border border-sky-200/80 rounded-lg px-3 py-2 text-[11px] text-sky-900 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">Service Quotation Workflow</span>
-                      <span className="text-sky-700">
-                        {selectedRequirementObj?.type === 'service' && selectedRequirementObj?.serviceDescription
-                          ? `Enquiry Service: ${selectedRequirementObj.serviceDescription}`
-                          : 'Enter service description, HSN, quantity, UOM, remarks, and manual rate.'}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-12 gap-3 items-start">
-                    {/* Item Master / AHU Master Select (Hidden in Service Quotation) */}
-                    {!isServiceQuotation && (
-                      <div className="col-span-12 md:col-span-6 lg:col-span-4 space-y-2">
-                        <div>
-                          <label className="form-label text-[11px] font-medium text-slate-700">
-                            {activeGroup === 'AHU' ? 'AHU Master' : 'Item Master'}
-                          </label>
-                          {activeGroup === 'AHU' ? (
-                            <Select
-                              value={line.ahuId || ''}
-                              onChange={(e) => handleAhuSelect(idx, e.target.value)}
-                              className="w-full text-xs"
-                            >
-                              <option value="">Custom Item</option>
-                              {filteredOptions.map((ahu) => (
-                                <option key={ahu._id} value={ahu._id}>
-                                  {ahu.name} {ahu.cmh ? `(${ahu.cmh} CMH)` : ''} - {getOptionLabel(AHU_TYPE_OPTIONS, ahu.ahuType)}
-                                </option>
-                              ))}
-                              {line.ahuId && !filteredOptions.some((a) => String(a._id) === String(line.ahuId)) && (
-                                <option value={line.ahuId}>
-                                  {line.dimensions?.ahuName || line.description || 'Selected AHU'}
-                                </option>
-                              )}
-                            </Select>
-                          ) : (
-                            <Select
-                              value={line.item}
-                              onChange={(e) => handleItemSelect(idx, e.target.value)}
-                              className="w-full text-xs"
-                            >
-                              <option value="">Custom Item</option>
-                              {filteredOptions.map((it) => (
-                                <option key={it._id} value={it._id}>
-                                  {it.itemName} ({it.itemCode})
-                                </option>
-                              ))}
-                              {line.item && !filteredOptions.some((i) => String(i._id) === String(line.item)) && (
-                                <option value={line.item}>
-                                  {line.description || 'Selected Item'}
-                                </option>
-                              )}
-                            </Select>
-                          )}
-                        </div>
-
-                        {activeGroup === 'COIL' && selectedCoilDetails.length > 1 && (
-                          <div>
-                            <label className="form-label text-[10px] font-medium text-amber-800">
-                              Coil Classification / Specification
-                            </label>
-                            <Select
-                              value={line.coilDetailId || ''}
-                              onChange={(e) => handleCoilDetailSelect(idx, e.target.value)}
-                              className="w-full text-xs"
-                            >
-                              {selectedCoilDetails.map((cd) => (
-                                <option key={cd._id} value={cd._id}>
-                                  {cd.coilType?.name || cd.coilType?.displayName || cd.coilType?.code}
-                                </option>
-                              ))}
-                            </Select>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Description */}
-                    <div className={isServiceQuotation ? 'col-span-12 md:col-span-8 lg:col-span-9' : 'col-span-12 md:col-span-6 lg:col-span-5'}>
-                      <label className="form-label text-[11px] font-medium text-slate-700">Description *</label>
-                      <Input
-                        type="text"
-                        placeholder={isServiceQuotation ? 'Service Description' : 'Item Description'}
-                        value={line.description}
-                        onChange={(e) => handleLineItemChange(idx, 'description', e.target.value)}
-                        className="w-full text-xs"
-                        required
-                      />
-                    </div>
-
-                    {/* HSN Code */}
-                    <div className="col-span-12 sm:col-span-6 md:col-span-4 lg:col-span-3">
-                      <label className="form-label text-[11px] font-medium text-slate-700">HSN Code</label>
-                      <Input
-                        type="text"
-                        placeholder="HSN Code"
-                        value={line.hsnCode}
-                        onChange={(e) => handleLineItemChange(idx, 'hsnCode', e.target.value)}
-                        className="w-full text-xs font-mono"
-                      />
-                    </div>
-
-                    {/* Quantity */}
-                    <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
-                      <label className="form-label text-[11px] font-medium text-slate-700">Quantity *</label>
-                      <Input
-                        type="number"
-                        min="0.01"
-                        step="any"
-                        value={line.quantity}
-                        onChange={(e) => handleLineItemChange(idx, 'quantity', e.target.value)}
-                        className="w-full text-xs font-medium"
-                        required
-                      />
-                    </div>
-
-                    {/* UOM */}
-                    <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
-                      <label className="form-label text-[11px] font-medium text-slate-700">UOM *</label>
-                      <Select
-                        value={line.uom}
-                        onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
-                        className="w-full text-xs"
-                        required
-                      >
-                        <option value="">Select UOM</option>
-                        {uoms.map((u) => (
-                          <option key={u._id} value={u._id}>
-                            {u.uomCode}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-
-                    {/* Rate / Unit */}
-                    <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
-                      <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
-                        <span>Rate / Unit ({currencySymbol}) *</span>
-                      </label>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="any"
-                        placeholder="0.00"
-                        value={line.unitPrice === 0 || line.unitPrice === '0' ? '' : line.unitPrice}
-                        onChange={(e) => handleLineItemChange(idx, 'unitPrice', e.target.value)}
-                        className="font-bold text-slate-900 border-indigo-300 focus:border-indigo-500 focus:ring-indigo-200 text-sm bg-white"
-                        required
-                      />
-                      {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.item || line.dimensions?.ahuType || line.dimensions?.ahuCmh) && (
-                        <QuotationRateSuggestion
-                          matchType="AHU"
-                          customerId={formData.client}
-                          customerName={formData.clientName}
-                          itemId={line.item}
-                          ahuCmh={line.dimensions?.ahuCmh}
-                          ahuType={line.dimensions?.ahuType}
-                          ahuConstructionType={line.dimensions?.ahuConstructionType}
+                      {/* HSN Code */}
+                      <div className="col-span-12 sm:col-span-6 md:col-span-4 lg:col-span-3">
+                        <label className="form-label text-[11px] font-medium text-slate-700">HSN Code</label>
+                        <Input
+                          type="text"
+                          placeholder="HSN Code"
+                          value={line.hsnCode}
+                          onChange={(e) => handleLineItemChange(idx, 'hsnCode', e.target.value)}
+                          className="w-full text-xs font-mono"
                         />
-                      )}
-                      {!isServiceQuotation && activeGroup !== 'AHU' && formData.client && line.item && (
-                        <QuotationRateSuggestion
-                          customerId={formData.client}
-                          itemId={line.item}
-                          onSelectRate={(rate) => handleLineItemChange(idx, 'unitPrice', rate)}
+                      </div>
+
+                      {/* Quantity */}
+                      <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
+                        <label className="form-label text-[11px] font-medium text-slate-700">Quantity *</label>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={line.quantity}
+                          onChange={(e) => handleLineItemChange(idx, 'quantity', e.target.value)}
+                          className="w-full text-xs font-medium"
+                          required
                         />
-                      )}
-                    </div>
-
-                    {/* Item Remarks */}
-                    <div className="col-span-12 lg:col-span-4">
-                      <label className="form-label text-[11px] font-medium text-slate-700">Item Remarks / Specs</label>
-                      <Input
-                        type="text"
-                        placeholder="Remarks, Grade, Dims, Specs..."
-                        value={line.remarks}
-                        onChange={(e) => handleLineItemChange(idx, 'remarks', e.target.value)}
-                        className="w-full text-xs"
-                      />
-                    </div>
-
-                    {/* AHU Saved Technical Details Card */}
-                    {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.dimensions?.ahuType || line.dimensions?.ahuCmh || line.dimensions?.ahuConstructionType) && (
-                      <div className="col-span-12 bg-blue-50/50 border border-blue-200/80 rounded-lg p-3 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-semibold text-blue-900">
-                            <Wind size={14} className="text-blue-600 shrink-0" />
-                            <span>AHU Technical Details</span>
-                          </div>
-                          {line.dimensions?.ahuName && (
-                            <span className="text-[11px] font-medium text-blue-800">{line.dimensions.ahuName}</span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
-                          <div>
-                            <div className="text-slate-500">AHU Type</div>
-                            <div className="font-semibold text-slate-900">
-                              {line.dimensions?.ahuType ? getOptionLabel(AHU_TYPE_OPTIONS, line.dimensions.ahuType) : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500">Construction</div>
-                            <div className="font-semibold text-slate-900">
-                              {line.dimensions?.ahuConstructionType ? getOptionLabel(AHU_CONSTRUCTION_TYPE_OPTIONS, line.dimensions.ahuConstructionType) : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500">Insulation</div>
-                            <div className="font-semibold text-slate-900">
-                              {line.dimensions?.ahuInsulationType ? getOptionLabel(AHU_INSULATION_TYPE_OPTIONS, line.dimensions.ahuInsulationType) : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500">CMH (Match Spec)</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <Input
-                                type="number"
-                                min="0"
-                                step="any"
-                                placeholder="CMH"
-                                value={line.dimensions?.ahuCmh ?? ''}
-                                onChange={(e) => handleAhuCmhOverride(idx, e.target.value)}
-                                className="w-28 text-xs bg-white py-0.5 h-7"
-                              />
-                              {line.dimensions?.ahuCfm ? (
-                                <span className="text-[10px] text-slate-500">{line.dimensions.ahuCfm} CFM</span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-                        {(line.dimensions?.outerSkinSpecification || line.dimensions?.singleSkinSpecification || (line.dimensions?.ahuComponents?.length > 0) || (line.dimensions?.ahuCoils?.length > 0)) && (
-                          <div className="pt-1.5 border-t border-blue-200/70 flex flex-wrap gap-3 text-[11px] text-slate-700">
-                            {line.dimensions?.outerSkinSpecification && (
-                              <span>Outer Skin: <strong>{formatSkinSpecLabel(line.dimensions.outerSkinSpecification)}</strong></span>
-                            )}
-                            {line.dimensions?.innerSkinSpecification && (
-                              <span>Inner Skin: <strong>{formatSkinSpecLabel(line.dimensions.innerSkinSpecification)}</strong></span>
-                            )}
-                            {line.dimensions?.singleSkinSpecification && (
-                              <span>Skin: <strong>{formatSkinSpecLabel(line.dimensions.singleSkinSpecification)}</strong></span>
-                            )}
-                            {line.dimensions?.ahuComponents?.length > 0 && (
-                              <span>Components: <strong>{line.dimensions.ahuComponents.join(', ')}</strong></span>
-                            )}
-                            {line.dimensions?.ahuCoils?.length > 0 && (
-                              <span>Coils: <strong>{line.dimensions.ahuCoils.join(', ')}</strong></span>
-                            )}
-                          </div>
-                        )}
                       </div>
-                    )}
 
-                    {/* Coil Technical Details Card */}
-                    {!isServiceQuotation && activeGroup === 'COIL' && (line.dimensions?.coilTypeCode || line.dimensions?.make || line.dimensions?.tubeMaterial) && (
-                      <div className="col-span-12 bg-amber-50/50 border border-amber-200/80 rounded-lg p-3 space-y-2 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-semibold text-amber-900">
-                            <Layers size={14} className="text-amber-600 shrink-0" />
-                            <span>Coil Technical Specifications</span>
-                          </div>
-                          {line.dimensions?.coilTypeName && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
-                              {line.dimensions.coilTypeName}
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                          {line.dimensions?.make && (
-                            <div><span className="text-slate-500">Make:</span> <strong className="text-slate-900">{line.dimensions.make}</strong></div>
-                          )}
-                          {(line.dimensions?.coilSizeMm || line.dimensions?.coilSizeInch) && (
-                            <div><span className="text-slate-500">Size:</span> <strong className="text-slate-900">{line.dimensions.coilSizeMm || `${line.dimensions.coilSizeInch}"`}</strong></div>
-                          )}
-                          {line.dimensions?.noOfFin && (
-                            <div><span className="text-slate-500">No. of Fin:</span> <strong className="text-slate-900">{line.dimensions.noOfFin}</strong></div>
-                          )}
-                          {line.dimensions?.tubeExpansion && (
-                            <div><span className="text-slate-500">Tube Expansion:</span> <strong className="text-slate-900">{line.dimensions.tubeExpansion}</strong></div>
-                          )}
-                          {line.dimensions?.tubeMaterial && (
-                            <div><span className="text-slate-500">Tube Material:</span> <strong className="text-slate-900">{line.dimensions.tubeMaterial}</strong></div>
-                          )}
-                          {line.dimensions?.finMaterial && (
-                            <div><span className="text-slate-500">Fin Material:</span> <strong className="text-slate-900">{line.dimensions.finMaterial}</strong></div>
-                          )}
-                          {line.dimensions?.tubeDia && (
-                            <div><span className="text-slate-500">Tube Dia:</span> <strong className="text-slate-900">{line.dimensions.tubeDia}</strong></div>
-                          )}
-                          {line.dimensions?.coilTesting && (
-                            <div><span className="text-slate-500">Coil Testing:</span> <strong className="text-slate-900">{line.dimensions.coilTesting}</strong></div>
-                          )}
-                        </div>
+                      {/* UOM */}
+                      <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
+                        <label className="form-label text-[11px] font-medium text-slate-700">UOM *</label>
+                        <Select
+                          value={line.uom}
+                          onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
+                          className="w-full text-xs"
+                          required
+                        >
+                          <option value="">Select UOM</option>
+                          {uoms.map((u) => (
+                            <option key={u._id} value={u._id}>
+                              {u.uomCode}
+                            </option>
+                          ))}
+                        </Select>
                       </div>
-                    )}
 
-                    {/* Engineering Dimensions Snapshot (Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && line.dimensions && (line.dimensions.bodyWidth || line.dimensions.width) && (
-                      <div className="col-span-12 bg-blue-50/70 p-2.5 rounded-lg border border-blue-200/90 flex flex-wrap items-center gap-3 text-xs">
-                        <div className="flex items-center space-x-1.5 font-semibold text-blue-900">
-                          <Maximize2 size={13} className="text-blue-600 shrink-0" />
-                          <span>Dimensions:</span>
-                        </div>
-                        <div className="flex items-center space-x-1">
-                          <span className="text-slate-600 font-medium">BOX Size:</span>
-                          <span className="font-mono font-bold text-slate-900 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                            {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                          </span>
-                        </div>
-                        {line.constructionType === 'FLANGE' ? (
-                          <>
-                            <div className="flex items-center space-x-1">
-                              <span className="text-blue-700 font-medium">Overall Flange:</span>
-                              <span className="font-mono font-bold text-blue-950 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                                {line.dimensions.overallFlangeWidth || line.dimensions.flangeWidth || ((Number(line.dimensions.bodyWidth || line.dimensions.width) || 0) + 60)} × {line.dimensions.overallFlangeHeight || line.dimensions.flangeHeight || ((Number(line.dimensions.bodyHeight || line.dimensions.height) || 0) + 60)} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                              </span>
-                            </div>
-                            <span className="text-[10px] text-blue-600 font-medium bg-blue-100/80 px-1.5 py-0.5 rounded">
-                              +60 mm Flange Applied
-                            </span>
-                          </>
-                        ) : (
-                          <div className="flex items-center space-x-1">
-                            <span className="text-slate-600 font-medium">Overall Size:</span>
-                            <span className="font-mono font-bold text-slate-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                              {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                            </span>
-                            <span className="text-[10px] text-slate-500 font-normal">
-                              (Equal to BOX, no flange)
-                            </span>
-                          </div>
-                        )}
-                        {(line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode) && (
-                          <div className="flex items-center space-x-1 ml-auto text-[11px] text-slate-600">
-                            <span>Flange Design:</span>
-                            <span className="font-semibold text-slate-800">
-                              {line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Airflow / CFM Calculator Bar (Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && (
-                    <div className="col-span-12 bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80 grid grid-cols-12 gap-3 items-center mt-1">
-                      <div className="col-span-12 sm:col-span-4 lg:col-span-4 flex items-center space-x-1.5 text-xs font-semibold text-slate-800">
-                        <Calculator size={14} className="text-indigo-600 shrink-0" />
-                        <span>Airflow CFM Calculator</span>
-                      </div>
-                      <div className="col-span-6 sm:col-span-4 lg:col-span-4">
-                        <label className="form-label text-[10px] font-medium text-slate-600">Face Velocity (FPM) *</label>
+                      {/* Rate / Unit */}
+                      <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
+                        <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
+                          <span>Rate / Unit ({currencySymbol}) *</span>
+                        </label>
                         <Input
                           type="number"
                           min="0"
-                          placeholder="e.g. 500"
-                          value={line.faceVelocity || line.dimensions?.faceVelocity || ''}
-                          onChange={(e) => handleFaceVelocityChange(idx, e.target.value)}
-                          className="w-full text-xs bg-white font-medium"
+                          step="any"
+                          placeholder="0.00"
+                          value={line.unitPrice === 0 || line.unitPrice === '0' ? '' : line.unitPrice}
+                          onChange={(e) => handleLineItemChange(idx, 'unitPrice', e.target.value)}
+                          className="font-bold text-slate-900 border-indigo-300 focus:border-indigo-500 focus:ring-indigo-200 text-sm bg-white"
+                          required
                         />
-                      </div>
-                      <div className="col-span-6 sm:col-span-4 lg:col-span-4">
-                        <label className="form-label text-[10px] font-medium text-slate-600">Calculated Airflow (CFM)</label>
-                        <div className="h-8 px-2.5 bg-indigo-50/80 border border-indigo-200 rounded-md flex items-center justify-between font-mono font-bold text-indigo-950 text-xs">
-                          <span>{calculateLineCFM(line) || line.dimensions?.cfm || 0} CFM</span>
-                          <span className="text-[10px] font-normal text-indigo-600">H(ft) × W(ft) × FPM</span>
-                        </div>
-                      </div>
-                    </div>
-                    )}
-
-                    {/* Protection Guard Add-on Option (Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && (
-                    <div className={`col-span-12 rounded-xl border p-3 transition-all ${
-                      line.guard?.hasGuard 
-                        ? 'bg-blue-50/70 border-blue-200 shadow-2xs' 
-                        : 'bg-slate-50/60 border-slate-200/80 hover:border-slate-300'
-                      }`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(line.guard?.hasGuard)}
-                            onChange={(e) => handleGuardToggle(idx, e.target.checked)}
-                            className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                        {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.item || line.dimensions?.ahuType || line.dimensions?.ahuCmh) && (
+                          <QuotationRateSuggestion
+                            matchType="AHU"
+                            customerId={formData.client}
+                            customerName={formData.clientName}
+                            itemId={line.item}
+                            ahuCmh={line.dimensions?.ahuCmh}
+                            ahuType={line.dimensions?.ahuType}
+                            ahuConstructionType={line.dimensions?.ahuConstructionType}
                           />
-                          <div className="flex items-center gap-1.5">
-                            <Shield size={15} className={line.guard?.hasGuard ? 'text-blue-600' : 'text-slate-400'} />
-                            <span className="text-xs font-bold text-slate-800">
-                              Protection Guard (Add-on Option)
-                            </span>
-                          </div>
-                        </label>
-
-                        {line.guard?.hasGuard ? (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-900 border border-blue-200">
-                            <Shield size={12} className="text-blue-700" />
-                            <span>Guard: <strong className="font-bold">{line.guard.material || 'SS304'}</strong> • {line.guard.sides || 'One side'}</span>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 font-medium italic">
-                            Click checkbox to add Guard (SS304 / Alu, One side / Both side)
-                          </span>
+                        )}
+                        {!isServiceQuotation && activeGroup !== 'AHU' && formData.client && line.item && (
+                          <QuotationRateSuggestion
+                            customerId={formData.client}
+                            itemId={line.item}
+                            onSelectRate={(rate) => handleLineItemChange(idx, 'unitPrice', rate)}
+                          />
                         )}
                       </div>
 
-                      {/* Revealed options when Guard option is checked */}
-                      {line.guard?.hasGuard && (
-                        <div className="mt-3 pt-3 border-t border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          {/* Option 1: Material (SS304 / Alu) */}
-                          <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                              <span className="text-[11px] font-bold text-slate-700">
-                                1. Guard Material
-                              </span>
-                              <span className="text-[10px] text-slate-400">
-                                Selected: <strong className="text-blue-700">{line.guard.material || 'SS304'}</strong>
-                              </span>
+                      {/* Item Remarks */}
+                      <div className="col-span-12 lg:col-span-4">
+                        <label className="form-label text-[11px] font-medium text-slate-700">Item Remarks / Specs</label>
+                        <Input
+                          type="text"
+                          placeholder="Remarks, Grade, Dims, Specs..."
+                          value={line.remarks}
+                          onChange={(e) => handleLineItemChange(idx, 'remarks', e.target.value)}
+                          className="w-full text-xs"
+                        />
+                      </div>
+
+                      {/* AHU Saved Technical Details Card */}
+                      {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.dimensions?.ahuType || line.dimensions?.ahuCmh || line.dimensions?.ahuConstructionType) && (
+                        <div className="col-span-12 bg-blue-50/50 border border-blue-200/80 rounded-lg p-3 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-semibold text-blue-900">
+                              <Wind size={14} className="text-blue-600 shrink-0" />
+                              <span>AHU Technical Details</span>
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              {['SS304', 'Alu'].map((mat) => {
-                                const isSelected = (line.guard.material || 'SS304') === mat;
-                                return (
-                                  <button
-                                    key={mat}
-                                    type="button"
-                                    onClick={() => handleGuardChange(idx, 'material', mat)}
-                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
-                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                  >
-                                    <span>{mat === 'SS304' ? 'SS304' : 'Alu'}</span>
-                                  </button>
-                                );
-                              })}
+                            {line.dimensions?.ahuName && (
+                              <span className="text-[11px] font-medium text-blue-800">{line.dimensions.ahuName}</span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
+                            <div>
+                              <div className="text-slate-500">AHU Type</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuType ? getOptionLabel(AHU_TYPE_OPTIONS, line.dimensions.ahuType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Construction</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuConstructionType ? getOptionLabel(AHU_CONSTRUCTION_TYPE_OPTIONS, line.dimensions.ahuConstructionType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Insulation</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuInsulationType ? getOptionLabel(AHU_INSULATION_TYPE_OPTIONS, line.dimensions.ahuInsulationType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">CMH (Match Spec)</div>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  placeholder="CMH"
+                                  value={line.dimensions?.ahuCmh ?? ''}
+                                  onChange={(e) => handleAhuCmhOverride(idx, e.target.value)}
+                                  className="w-28 text-xs bg-white py-0.5 h-7"
+                                />
+                                {line.dimensions?.ahuCfm ? (
+                                  <span className="text-[10px] text-slate-500">{line.dimensions.ahuCfm} CFM</span>
+                                ) : null}
+                              </div>
                             </div>
                           </div>
+                          {(line.dimensions?.outerSkinSpecification || line.dimensions?.singleSkinSpecification || (line.dimensions?.ahuComponents?.length > 0) || (line.dimensions?.ahuCoils?.length > 0)) && (
+                            <div className="pt-1.5 border-t border-blue-200/70 flex flex-wrap gap-3 text-[11px] text-slate-700">
+                              {line.dimensions?.outerSkinSpecification && (
+                                <span>Outer Skin: <strong>{formatSkinSpecLabel(line.dimensions.outerSkinSpecification)}</strong></span>
+                              )}
+                              {line.dimensions?.innerSkinSpecification && (
+                                <span>Inner Skin: <strong>{formatSkinSpecLabel(line.dimensions.innerSkinSpecification)}</strong></span>
+                              )}
+                              {line.dimensions?.singleSkinSpecification && (
+                                <span>Skin: <strong>{formatSkinSpecLabel(line.dimensions.singleSkinSpecification)}</strong></span>
+                              )}
+                              {line.dimensions?.ahuComponents?.length > 0 && (
+                                <span>Components: <strong>{line.dimensions.ahuComponents.join(', ')}</strong></span>
+                              )}
+                              {line.dimensions?.ahuCoils?.length > 0 && (
+                                <span>Coils: <strong>{line.dimensions.ahuCoils.join(', ')}</strong></span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
-                          {/* Option 2: Sides (One side / Both side) */}
-                          <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                              <span className="text-[11px] font-bold text-slate-700">
-                                2. Guard Placement
+                      {/* Coil Technical Details Card */}
+                      {!isServiceQuotation && activeGroup === 'COIL' && (line.dimensions?.coilTypeCode || line.dimensions?.make || line.dimensions?.tubeMaterial) && (
+                        <div className="col-span-12 bg-amber-50/50 border border-amber-200/80 rounded-lg p-3 space-y-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                              <Layers size={14} className="text-amber-600 shrink-0" />
+                              <span>Coil Technical Specifications</span>
+                            </div>
+                            {line.dimensions?.coilTypeName && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                                {line.dimensions.coilTypeName}
                               </span>
-                              <span className="text-[10px] text-slate-400">
-                                Selected: <strong className="text-blue-700">{line.guard.sides || 'One side'}</strong>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            {line.dimensions?.make && (
+                              <div><span className="text-slate-500">Make:</span> <strong className="text-slate-900">{line.dimensions.make}</strong></div>
+                            )}
+                            {(line.dimensions?.coilSizeMm || line.dimensions?.coilSizeInch) && (
+                              <div><span className="text-slate-500">Size:</span> <strong className="text-slate-900">{line.dimensions.coilSizeMm || `${line.dimensions.coilSizeInch}"`}</strong></div>
+                            )}
+                            {line.dimensions?.noOfFin && (
+                              <div><span className="text-slate-500">No. of Fin:</span> <strong className="text-slate-900">{line.dimensions.noOfFin}</strong></div>
+                            )}
+                            {line.dimensions?.tubeExpansion && (
+                              <div><span className="text-slate-500">Tube Expansion:</span> <strong className="text-slate-900">{line.dimensions.tubeExpansion}</strong></div>
+                            )}
+                            {line.dimensions?.tubeMaterial && (
+                              <div><span className="text-slate-500">Tube Material:</span> <strong className="text-slate-900">{line.dimensions.tubeMaterial}</strong></div>
+                            )}
+                            {line.dimensions?.finMaterial && (
+                              <div><span className="text-slate-500">Fin Material:</span> <strong className="text-slate-900">{line.dimensions.finMaterial}</strong></div>
+                            )}
+                            {line.dimensions?.tubeDia && (
+                              <div><span className="text-slate-500">Tube Dia:</span> <strong className="text-slate-900">{line.dimensions.tubeDia}</strong></div>
+                            )}
+                            {line.dimensions?.coilTesting && (
+                              <div><span className="text-slate-500">Coil Testing:</span> <strong className="text-slate-900">{line.dimensions.coilTesting}</strong></div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Engineering Dimensions Snapshot (Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && line.dimensions && (line.dimensions.bodyWidth || line.dimensions.width) && (
+                        <div className="col-span-12 bg-blue-50/70 p-2.5 rounded-lg border border-blue-200/90 flex flex-wrap items-center gap-3 text-xs">
+                          <div className="flex items-center space-x-1.5 font-semibold text-blue-900">
+                            <Maximize2 size={13} className="text-blue-600 shrink-0" />
+                            <span>Dimensions:</span>
+                          </div>
+                          <div className="flex items-center space-x-1">
+                            <span className="text-slate-600 font-medium">BOX Size:</span>
+                            <span className="font-mono font-bold text-slate-900 bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                              {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                            </span>
+                          </div>
+                          {line.constructionType === 'FLANGE' ? (
+                            <>
+                              <div className="flex items-center space-x-1">
+                                <span className="text-blue-700 font-medium">Overall Flange:</span>
+                                <span className="font-mono font-bold text-blue-950 bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                                  {line.dimensions.overallFlangeWidth || line.dimensions.flangeWidth || ((Number(line.dimensions.bodyWidth || line.dimensions.width) || 0) + 60)} × {line.dimensions.overallFlangeHeight || line.dimensions.flangeHeight || ((Number(line.dimensions.bodyHeight || line.dimensions.height) || 0) + 60)} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-blue-600 font-medium bg-blue-100/80 px-1.5 py-0.5 rounded">
+                                +60 mm Flange Applied
+                              </span>
+                            </>
+                          ) : (
+                            <div className="flex items-center space-x-1">
+                              <span className="text-slate-600 font-medium">Overall Size:</span>
+                              <span className="font-mono font-bold text-slate-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                              </span>
+                              <span className="text-[10px] text-slate-500 font-normal">
+                                (Equal to BOX, no flange)
                               </span>
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              {['One side', 'Both side'].map((side) => {
-                                const isSelected = (line.guard.sides || 'One side') === side;
-                                return (
-                                  <button
-                                    key={side}
-                                    type="button"
-                                    onClick={() => handleGuardChange(idx, 'sides', side)}
-                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
-                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                  >
-                                    <span>{side}</span>
-                                  </button>
-                                );
-                              })}
+                          )}
+                          {(line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode) && (
+                            <div className="flex items-center space-x-1 ml-auto text-[11px] text-slate-600">
+                              <span>Flange Design:</span>
+                              <span className="font-semibold text-slate-800">
+                                {line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Airflow / CFM Calculator Bar (Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && (
+                        <div className="col-span-12 bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80 grid grid-cols-12 gap-3 items-center mt-1">
+                          <div className="col-span-12 sm:col-span-4 lg:col-span-4 flex items-center space-x-1.5 text-xs font-semibold text-slate-800">
+                            <Calculator size={14} className="text-indigo-600 shrink-0" />
+                            <span>Airflow CFM Calculator</span>
+                          </div>
+                          <div className="col-span-6 sm:col-span-4 lg:col-span-4">
+                            <label className="form-label text-[10px] font-medium text-slate-600">Face Velocity (FPM) *</label>
+                            <Input
+                              type="number"
+                              min="0"
+                              placeholder="e.g. 500"
+                              value={line.faceVelocity || line.dimensions?.faceVelocity || ''}
+                              onChange={(e) => handleFaceVelocityChange(idx, e.target.value)}
+                              className="w-full text-xs bg-white font-medium"
+                            />
+                          </div>
+                          <div className="col-span-6 sm:col-span-4 lg:col-span-4">
+                            <label className="form-label text-[10px] font-medium text-slate-600">Calculated Airflow (CFM)</label>
+                            <div className="h-8 px-2.5 bg-indigo-50/80 border border-indigo-200 rounded-md flex items-center justify-between font-mono font-bold text-indigo-950 text-xs">
+                              <span>{calculateLineCFM(line) || line.dimensions?.cfm || 0} CFM</span>
+                              <span className="text-[10px] font-normal text-indigo-600">H(ft) × W(ft) × FPM</span>
                             </div>
                           </div>
                         </div>
                       )}
-                    </div>
-                    )}
 
-                    {/* Engineering Drawing Assignment (Drawing Master - Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && (
-                    <div className="col-span-12 mt-1">
-                      <DrawingSelector
-                        filterGradeId={line.filterGrade}
-                        filterGradeName={line.filterGradeName}
-                        constructionType={line.constructionType || line.item?.constructionType || ''}
-                        value={line.drawing}
-                        drawingSnapshot={line.drawingSnapshot}
-                        onChange={(drawingId, snapshot) => {
-                          setLineItems((prev) => {
-                            const next = [...prev];
-                            next[idx] = {
-                              ...next[idx],
-                              drawing: drawingId,
-                              drawingSnapshot: snapshot,
-                            };
-                            return next;
-                          });
-                        }}
-                        compact={false}
-                        label="Item Catalog Drawing (Drawing Master)"
-                      />
-                    </div>
-                    )}
-                  </div>
+                      {/* Protection Guard Add-on Option (Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && (
+                        <div className={`col-span-12 rounded-xl border p-3 transition-all ${line.guard?.hasGuard
+                            ? 'bg-blue-50/70 border-blue-200 shadow-2xs'
+                            : 'bg-slate-50/60 border-slate-200/80 hover:border-slate-300'
+                          }`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(line.guard?.hasGuard)}
+                                onChange={(e) => handleGuardToggle(idx, e.target.checked)}
+                                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <Shield size={15} className={line.guard?.hasGuard ? 'text-blue-600' : 'text-slate-400'} />
+                                <span className="text-xs font-bold text-slate-800">
+                                  Protection Guard (Add-on Option)
+                                </span>
+                              </div>
+                            </label>
 
-                  {/* Computed Line Total Footer */}
-                  <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between bg-emerald-50/60 -mx-4 -mb-4 px-4 py-2 rounded-b-xl">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                      Computed Line Total
-                    </span>
-                    <div className="flex items-center space-x-1.5">
-                      <span className="text-xs text-emerald-700">Line Total:</span>
-                      <span className="text-sm font-bold text-emerald-950 font-mono">
-                        {currencySymbol}{((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            {line.guard?.hasGuard ? (
+                              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-900 border border-blue-200">
+                                <Shield size={12} className="text-blue-700" />
+                                <span>Guard: <strong className="font-bold">{line.guard.material || 'SS304'}</strong> • {line.guard.sides || 'One side'}</span>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 font-medium italic">
+                                Click checkbox to add Guard (SS304 / Alu, One side / Both side)
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Revealed options when Guard option is checked */}
+                          {line.guard?.hasGuard && (
+                            <div className="mt-3 pt-3 border-t border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                              {/* Option 1: Material (SS304 / Alu) */}
+                              <div>
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <span className="text-[11px] font-bold text-slate-700">
+                                    1. Guard Material
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">
+                                    Selected: <strong className="text-blue-700">{line.guard.material || 'SS304'}</strong>
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {['SS304', 'Alu'].map((mat) => {
+                                    const isSelected = (line.guard.material || 'SS304') === mat;
+                                    return (
+                                      <button
+                                        key={mat}
+                                        type="button"
+                                        onClick={() => handleGuardChange(idx, 'material', mat)}
+                                        className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
+                                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                      >
+                                        <span>{mat === 'SS304' ? 'SS304' : 'Alu'}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Option 2: Sides (One side / Both side) */}
+                              <div>
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <span className="text-[11px] font-bold text-slate-700">
+                                    2. Guard Placement
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">
+                                    Selected: <strong className="text-blue-700">{line.guard.sides || 'One side'}</strong>
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {['One side', 'Both side'].map((side) => {
+                                    const isSelected = (line.guard.sides || 'One side') === side;
+                                    return (
+                                      <button
+                                        key={side}
+                                        type="button"
+                                        onClick={() => handleGuardChange(idx, 'sides', side)}
+                                        className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
+                                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                      >
+                                        <span>{side}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Engineering Drawing Assignment (Drawing Master - Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && (
+                        <div className="col-span-12 mt-1">
+                          <DrawingSelector
+                            filterGradeId={line.filterGrade}
+                            filterGradeName={line.filterGradeName}
+                            constructionType={line.constructionType || line.item?.constructionType || ''}
+                            value={line.drawing}
+                            drawingSnapshot={line.drawingSnapshot}
+                            onChange={(drawingId, snapshot) => {
+                              setLineItems((prev) => {
+                                const next = [...prev];
+                                next[idx] = {
+                                  ...next[idx],
+                                  drawing: drawingId,
+                                  drawingSnapshot: snapshot,
+                                };
+                                return next;
+                              });
+                            }}
+                            compact={false}
+                            label="Item Catalog Drawing (Drawing Master)"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Computed Line Total Footer */}
+                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between bg-emerald-50/60 -mx-4 -mb-4 px-4 py-2 rounded-b-xl">
+                      <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+                        Computed Line Total
                       </span>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="text-xs text-emerald-700">Line Total:</span>
+                        <span className="text-sm font-bold text-emerald-950 font-mono">
+                          {currencySymbol}{((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
                 );
               })}
             </div>
