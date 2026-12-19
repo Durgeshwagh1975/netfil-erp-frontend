@@ -188,7 +188,7 @@ const WorkOrderList = () => {
             </button>
             {row.ahuNo && (
               <div style={{ fontSize: '11px', fontWeight: 700, color: '#4338ca', marginTop: '2px' }} className="font-mono">
-                AHU No: {row.ahuNo}
+                {row.ahuNo}
               </div>
             )}
           </div>

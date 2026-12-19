@@ -351,16 +351,15 @@ const SalesOrderWorkOrderCreateModal = ({
           </p>
 
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg max-w-md mx-auto text-left text-xs space-y-1.5">
-            <div className="flex justify-between">
+            <div className="flex justify-between items-start">
               <span className="text-slate-500">Work Order No:</span>
-              <span className="font-mono font-bold text-slate-800">{createdWO.workOrderNo}</span>
-            </div>
-            {createdWO.ahuNo && (
-              <div className="flex justify-between">
-                <span className="text-slate-500">AHU No:</span>
-                <span className="font-mono font-bold text-indigo-700">{createdWO.ahuNo}</span>
+              <div className="text-right">
+                <div className="font-mono font-bold text-slate-800">{createdWO.workOrderNo}</div>
+                {createdWO.ahuNo && (
+                  <div className="font-mono font-bold text-indigo-700 text-[11px]">{createdWO.ahuNo}</div>
+                )}
               </div>
-            )}
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Customer PO No:</span>
               <span className="font-semibold text-slate-800">{createdWO.customerPoNumber || '—'}</span>

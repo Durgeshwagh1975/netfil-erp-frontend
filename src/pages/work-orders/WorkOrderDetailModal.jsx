@@ -244,7 +244,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                 }}
                                 className="font-mono"
                               >
-                                AHU No: {workOrder.ahuNo}
+                                {workOrder.ahuNo}
                               </span>
                             )}
                             <StatusBadge status={workOrder.status} />
@@ -579,7 +579,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                 }}
                                 className="font-mono"
                               >
-                                AHU No: {workOrder.ahuNo}
+                                {workOrder.ahuNo}
                               </span>
                             )}
                             <StatusBadge status={workOrder.status} />

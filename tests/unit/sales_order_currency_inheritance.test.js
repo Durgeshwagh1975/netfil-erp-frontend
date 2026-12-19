@@ -220,19 +220,19 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
           },
           "../../services/salesOrderService": {
             __esModule: true,
-            getSalesOrderItemDrawing: async () => {},
-            getSalesOrderDrawings: async () => {},
+            getSalesOrderItemDrawing: async () => { },
+            getSalesOrderDrawings: async () => { },
           },
           "../../services/workOrderService": {
             __esModule: true,
-            printWorkOrderPdf: async () => {},
+            printWorkOrderPdf: async () => { },
           },
           "../../features/salesOrders/salesOrdersApi": {
             __esModule: true,
             useGetSalesOrderByIdQuery: () => runtime.soQueryResult,
             useGetSalesOrderReferencesQuery: () => ({ data: {} }),
-            useGetSalesOrderAttachmentsQuery: () => ({ data: { attachments: [] }, isLoading: false, refetch: () => {} }),
-            useUpdateSalesOrderStatusMutation: () => [async () => {}, { isLoading: false }],
+            useGetSalesOrderAttachmentsQuery: () => ({ data: { attachments: [] }, isLoading: false, refetch: () => { } }),
+            useUpdateSalesOrderStatusMutation: () => [async () => { }, { isLoading: false }],
           },
           "../../features/workOrders/workOrdersApi": {
             __esModule: true,
@@ -267,13 +267,13 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
         },
         isLoading: false,
         error: null,
-        refetch: () => {},
+        refetch: () => { },
       };
       const Component = factory(runtime);
       const tree = Component({
         isOpen: true,
         salesOrderId: salesOrder._id,
-        onClose: () => {},
+        onClose: () => { },
       });
       return textContent(tree);
     };
@@ -341,7 +341,7 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
           "../terms/termConstants": termConstants,
           "../../features/salesOrders/salesOrdersApi": {
             __esModule: true,
-            useUpdateSalesOrderMutation: () => [async () => {}, { isLoading: false }],
+            useUpdateSalesOrderMutation: () => [async () => { }, { isLoading: false }],
           },
           "../../features/masterData/masterDataApi": {
             __esModule: true,
@@ -356,8 +356,8 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
       const tree = Component({
         isOpen: true,
         salesOrder,
-        onClose: () => {},
-        onSuccess: () => {},
+        onClose: () => { },
+        onSuccess: () => { },
       });
       return textContent(tree);
     };
@@ -442,15 +442,15 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
               isLoading: false,
               isFetching: false,
               error: null,
-              refetch: () => {},
+              refetch: () => { },
             }),
             useGetSalesOrderDeliveryAlertsSummaryQuery: () => ({ data: { overdueCount: 0, dueSoonCount: 0, upcomingCount: 0, orders: [] } }),
-            useUpdateSalesOrderStatusMutation: () => [async () => {}, { isLoading: false }],
-            useDismissSalesOrderDeliveryAlertMutation: () => [async () => {}, { isLoading: false }],
+            useUpdateSalesOrderStatusMutation: () => [async () => { }, { isLoading: false }],
+            useDismissSalesOrderDeliveryAlertMutation: () => [async () => { }, { isLoading: false }],
           },
           "../../features/masterData/masterDataApi": {
             __esModule: true,
-            useLazyGetClientsQuery: () => [async () => {}, { data: { clients: [] }, isFetching: false }],
+            useLazyGetClientsQuery: () => [async () => { }, { data: { clients: [] }, isFetching: false }],
           },
           "./SalesOrderCreateModal": { __esModule: true, default: () => null },
           "./SalesOrderDetailModal": { __esModule: true, default: () => null },
@@ -548,7 +548,7 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
     const Component = factory(runtime);
 
     // 1. Initial render lists Export candidate with $2,200.00
-    let tree = Component({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    let tree = Component({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const initialText = textContent(tree);
     assert.ok(initialText.includes("$2,200.00"), "Candidate list should display Export quotation total in $");
 
@@ -562,7 +562,7 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
 
     // 3. Re-render after selection
     runtime.resetHookIndex();
-    tree = Component({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    tree = Component({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const selectedText = textContent(tree);
 
     assert.ok(selectedText.includes("Rate ($)"), "Line item table header should show Rate ($)");
@@ -584,7 +584,7 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
     assert.equal(lockedRateInput.props.disabled, true, "Rate input must be disabled for RELEASED quotation");
     lockedRateInput.props.onChange({ target: { value: "1100" } });
     runtime.resetHookIndex();
-    const afterAttemptTree = Component({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    const afterAttemptTree = Component({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const afterAttemptInput = findElements(
       afterAttemptTree,
       (n) => n.type === "input" && n.props?.type === "number" && n.props?.readOnly === true
@@ -621,14 +621,14 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
     );
     const accRuntime = createHooksRuntime();
     const AccComponent = accFactory(accRuntime);
-    let accTree = AccComponent({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    let accTree = AccComponent({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const accCandidateBtn = findElements(
       accTree,
       (n) => typeof n.props?.onClick === "function" && textContent(n).includes("QT-EXP-ACC")
     )[0];
     await accCandidateBtn.props.onClick();
     accRuntime.resetHookIndex();
-    accTree = AccComponent({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    accTree = AccComponent({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const editableRateInput = findElements(
       accTree,
       (n) => n.type === "input" && n.props?.type === "number" && Number(n.props?.value) === 1000
@@ -636,7 +636,7 @@ describe("Sales Order Currency Inheritance - Frontend", () => {
     assert.ok(!editableRateInput.props.readOnly, "Rate input on ACCEPTED quotation should remain editable");
     editableRateInput.props.onChange({ target: { value: "1100" } });
     accRuntime.resetHookIndex();
-    const updatedTree = AccComponent({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    const updatedTree = AccComponent({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const updatedText = textContent(updatedTree);
     assert.ok(updatedText.includes("Quot: $1,000"), "Edited rate hint must show Quot: $1,000");
     assert.equal(updatedText.includes("₹"), false, "Updated Export quotation form must not display ₹");
@@ -726,11 +726,11 @@ describe("Sales Order Module Enhancements - Frontend", () => {
 
     const rt = createHooksRuntime();
     const CreateComp = createFactory(rt);
-    let tree = CreateComp({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    let tree = CreateComp({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const pickBtn = findElements(tree, (n) => typeof n.props?.onClick === "function" && textContent(n).includes("QT-000011"))[0];
     await pickBtn.props.onClick();
     rt.resetHookIndex();
-    tree = CreateComp({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    tree = CreateComp({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
 
     const rateInput = findElements(tree, (n) => n.type === "input" && Number(n.props?.value) === 693 && n.props?.readOnly === true)[0];
     assert.ok(rateInput, "Domestic RELEASED quotation rate input (693) must be locked");
@@ -742,9 +742,9 @@ describe("Sales Order Module Enhancements - Frontend", () => {
     poInput.props.onChange({ target: { value: "PO-541654" } });
     sbInput.props.onChange({ target: { value: "SB-2026-77" } });
     rt.resetHookIndex();
-    tree = CreateComp({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    tree = CreateComp({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
     const form = findElements(tree, (n) => n.type === "form")[0];
-    await form.props.onSubmit({ preventDefault: () => {} });
+    await form.props.onSubmit({ preventDefault: () => { } });
     assert.equal(submittedPayloads.length, 1);
     assert.equal(submittedPayloads[0].serialBatchNumber, "SB-2026-77");
     assert.equal(submittedPayloads[0].items[0].unitPrice, 693);
@@ -784,16 +784,16 @@ describe("Sales Order Module Enhancements - Frontend", () => {
       orderType: "domestic",
       currency: "INR",
     };
-    let editTree = EditComp({ isOpen: true, salesOrder: existingSo, onClose: () => {}, onSuccess: () => {} });
+    let editTree = EditComp({ isOpen: true, salesOrder: existingSo, onClose: () => { }, onSuccess: () => { } });
     ert.resetHookIndex();
-    editTree = EditComp({ isOpen: true, salesOrder: existingSo, onClose: () => {}, onSuccess: () => {} });
+    editTree = EditComp({ isOpen: true, salesOrder: existingSo, onClose: () => { }, onSuccess: () => { } });
     const editSb = findElements(editTree, (n) => n.type === "input" && n.props?.value === "SB-2026-77")[0];
     assert.ok(editSb, "SalesOrderEditModal must pre-populate Serial No. / Batch No.");
     editSb.props.onChange({ target: { value: "SB-2026-88" } });
     ert.resetHookIndex();
-    editTree = EditComp({ isOpen: true, salesOrder: existingSo, onClose: () => {}, onSuccess: () => {} });
+    editTree = EditComp({ isOpen: true, salesOrder: existingSo, onClose: () => { }, onSuccess: () => { } });
     const editForm = findElements(editTree, (n) => n.type === "form")[0];
-    await editForm.props.onSubmit({ preventDefault: () => {} });
+    await editForm.props.onSubmit({ preventDefault: () => { } });
     assert.equal(updatedPayloads[0].data.serialBatchNumber, "SB-2026-88");
 
     // Detail modal shows Serial No. / Batch No. and renders only ONE Work Orders table with AHU No.
@@ -803,7 +803,7 @@ describe("Sales Order Module Enhancements - Frontend", () => {
         buildCommonMocks(drt, {
           quotationCurrency,
           "../../services/salesOrderService": { __esModule: true, getSalesOrderItemDrawing: async () => ({}), getSalesOrderDrawings: async () => ({}) },
-          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => {} },
+          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => { } },
           "../../context/AuthContext": { __esModule: true, useAuth: () => ({ user: { permissions: ["*"] }, hasPermission: () => true }) },
           "../../features/salesOrders/salesOrdersApi": {
             __esModule: true,
@@ -831,7 +831,7 @@ describe("Sales Order Module Enhancements - Frontend", () => {
                 ],
               },
               isLoading: false,
-              refetch: () => {},
+              refetch: () => { },
             }),
           },
           "./TechnicalDrawingModal": { __esModule: true, default: () => null },
@@ -843,7 +843,7 @@ describe("Sales Order Module Enhancements - Frontend", () => {
     );
     const drt = createHooksRuntime();
     const DetailComp = detailFactory(drt);
-    let detailTree = DetailComp({ isOpen: true, salesOrderId: "so-1", onClose: () => {} });
+    let detailTree = DetailComp({ isOpen: true, salesOrderId: "so-1", onClose: () => { } });
     const overviewText = textContent(detailTree);
     assert.ok(overviewText.includes("Serial No. / Batch No."));
     assert.ok(overviewText.includes("SB-2026-77"));
@@ -851,10 +851,11 @@ describe("Sales Order Module Enhancements - Frontend", () => {
     const woTabBtn = findElements(detailTree, (n) => n.type === "button" && textContent(n).includes("Work Orders"))[0];
     woTabBtn.props.onClick();
     drt.resetHookIndex();
-    detailTree = DetailComp({ isOpen: true, salesOrderId: "so-1", onClose: () => {} });
+    detailTree = DetailComp({ isOpen: true, salesOrderId: "so-1", onClose: () => { } });
     const woTabText = textContent(detailTree);
     assert.ok(woTabText.includes("WO-000002"));
-    assert.ok(woTabText.includes("AHU No: AHU-000001"));
+    assert.ok(woTabText.includes("AHU-000001"));
+    assert.equal(woTabText.includes("AHU No:"), false, "SalesOrderDetailModal Work Orders table must not display 'AHU No:' prefix");
     assert.equal(woTabText.split("Work Orders for Sales Order SO-000002").length - 1, 1, "Work Orders section must render once without duplicate block");
   });
 
@@ -868,7 +869,7 @@ describe("Sales Order Module Enhancements - Frontend", () => {
         "../../../components/ui/Button": { __esModule: true, default: ({ children, ...p }) => rt.React.createElement("button", p, children) },
         "../../../components/ui/Alert": { __esModule: true, default: ({ children, message }) => rt.React.createElement("div", {}, children || message) },
         "../../../components/ui/EmptyState": { __esModule: true, default: ({ title }) => rt.React.createElement("div", {}, title) },
-        "../../../services/salesOrderService": { __esModule: true, downloadSalesOrderAttachment: () => {}, previewSalesOrderAttachment: () => {} },
+        "../../../services/salesOrderService": { __esModule: true, downloadSalesOrderAttachment: () => { }, previewSalesOrderAttachment: () => { } },
         "../../../features/salesOrders/salesOrdersApi": {
           __esModule: true,
           useUploadSalesOrderAttachmentMutation: () => [
@@ -901,12 +902,12 @@ describe("Sales Order Module Enhancements - Frontend", () => {
     // 3A. Create mode with OTHER_DOCUMENTS & 2 files
     const urt = createHooksRuntime();
     const UploadComp = uploadFactory(urt);
-    let uTree = UploadComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", onClose: () => {}, onSuccess: () => {} });
+    let uTree = UploadComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", onClose: () => { }, onSuccess: () => { } });
     const otherBtn = findElements(uTree, (n) => n.type === "button" && textContent(n).includes("Other Documents"))[0];
     assert.ok(otherBtn, "Other Documents document type option must exist");
     otherBtn.props.onClick();
     urt.resetHookIndex();
-    uTree = UploadComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", onClose: () => {}, onSuccess: () => {} });
+    uTree = UploadComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", onClose: () => { }, onSuccess: () => { } });
 
     const titleInput = findElements(uTree, (n) => n.type === "input" && n.props?.placeholder?.includes("Customer PO Copy"))[0];
     const descInput = findElements(uTree, (n) => n.type === "textarea" && n.props?.placeholder?.includes("review summary"))[0];
@@ -928,9 +929,9 @@ describe("Sales Order Module Enhancements - Frontend", () => {
       },
     });
     urt.resetHookIndex();
-    uTree = UploadComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", onClose: () => {}, onSuccess: () => {} });
+    uTree = UploadComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", onClose: () => { }, onSuccess: () => { } });
     const uploadForm = findElements(uTree, (n) => n.type === "form")[0];
-    await uploadForm.props.onSubmit({ preventDefault: () => {} });
+    await uploadForm.props.onSubmit({ preventDefault: () => { } });
     assert.equal(uploadCalls.length, 2, "Must upload both selected files");
     assert.equal(uploadCalls[0].formData.get("documentType"), "OTHER_DOCUMENTS");
     assert.equal(uploadCalls[0].formData.get("documentTitle"), "FAT Protocol (1)");
@@ -941,26 +942,26 @@ describe("Sales Order Module Enhancements - Frontend", () => {
     const art = createHooksRuntime();
     const AmendComp = uploadFactory(art);
     const existingAttachment = { _id: "att-1", documentType: "APPROVED_DRAWING", documentTitle: "GA Drawing", originalName: "ga_v1.pdf", version: 1 };
-    let aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => {}, onSuccess: () => {} });
+    let aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => { }, onSuccess: () => { } });
     art.resetHookIndex();
-    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => {}, onSuccess: () => {} });
+    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => { }, onSuccess: () => { } });
     const amendFile = findElements(aTree, (n) => n.type === "input" && n.props?.type === "file")[0];
     amendFile.props.onChange({ target: { files: [{ name: "ga_v2.pdf", type: "application/pdf", size: 1500 }], value: "y" } });
     art.resetHookIndex();
-    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => {}, onSuccess: () => {} });
+    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => { }, onSuccess: () => { } });
     const amendForm1 = findElements(aTree, (n) => n.type === "form")[0];
-    await amendForm1.props.onSubmit({ preventDefault: () => {} });
+    await amendForm1.props.onSubmit({ preventDefault: () => { } });
     assert.equal(replaceCalls.length, 0, "Amendment without Amendment Remarks must be blocked");
     art.resetHookIndex();
-    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => {}, onSuccess: () => {} });
+    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => { }, onSuccess: () => { } });
     assert.ok(textContent(aTree).includes("Amendment Remarks are required"));
 
     const remarksArea = findElements(aTree, (n) => n.type === "textarea")[0];
     remarksArea.props.onChange({ target: { value: "Updated motor rating" } });
     art.resetHookIndex();
-    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => {}, onSuccess: () => {} });
+    aTree = AmendComp({ isOpen: true, salesOrderId: "so-5", salesOrderNo: "SO-000005", existingAttachment, onClose: () => { }, onSuccess: () => { } });
     const amendForm2 = findElements(aTree, (n) => n.type === "form")[0];
-    await amendForm2.props.onSubmit({ preventDefault: () => {} });
+    await amendForm2.props.onSubmit({ preventDefault: () => { } });
     assert.equal(replaceCalls.length, 1);
     assert.equal(replaceCalls[0].formData.get("amendmentRemarks"), "Updated motor rating");
 
@@ -1024,10 +1025,10 @@ describe("Sales Order Module Enhancements - Frontend", () => {
       "src/pages/sales-orders/SalesOrderWorkOrderCreateModal.jsx",
       (rt) =>
         buildCommonMocks(rt, {
-          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => {} },
+          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => { } },
           "../../features/workOrders/workOrdersApi": {
             __esModule: true,
-            useGetWorkOrderSalesOrderPreviewQuery: () => ({ data: ahuPreview, isLoading: false, refetch: () => {} }),
+            useGetWorkOrderSalesOrderPreviewQuery: () => ({ data: ahuPreview, isLoading: false, refetch: () => { } }),
             useCreateWorkOrderMutation: () => [
               (payload) => {
                 woPayloads.push(payload);
@@ -1041,32 +1042,37 @@ describe("Sales Order Module Enhancements - Frontend", () => {
 
     const wrt = createHooksRuntime();
     const WoCreateComp = woCreateFactory(wrt);
-    let tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => {}, onSuccess: () => {} });
+    let tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => { }, onSuccess: () => { } });
     wrt.resetHookIndex();
-    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => {}, onSuccess: () => {} });
+    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => { }, onSuccess: () => { } });
     assert.ok(textContent(tree).includes("AHU No. Assignment"));
     const manualBtn = findElements(tree, (n) => n.type === "button" && textContent(n).includes("Manual Entry"))[0];
     manualBtn.props.onClick();
     wrt.resetHookIndex();
-    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => {}, onSuccess: () => {} });
+    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => { }, onSuccess: () => { } });
     const ahuInput = findElements(tree, (n) => n.type === "input" && n.props?.placeholder?.includes("AHU-2026-001"))[0];
     assert.ok(ahuInput, "Manual AHU No. input must render when Manual Entry is chosen");
     ahuInput.props.onChange({ target: { value: "ahu-man-101" } });
     wrt.resetHookIndex();
-    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => {}, onSuccess: () => {} });
+    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => { }, onSuccess: () => { } });
     const createWoBtn = findElements(tree, (n) => n.type === "button" && typeof n.props?.onClick === "function" && textContent(n).includes("Generate Work Order"))[0];
     assert.ok(createWoBtn, "Generate Work Order submit button must render in modal footer");
-    await createWoBtn.props.onClick({ preventDefault: () => {} });
+    await createWoBtn.props.onClick({ preventDefault: () => { } });
     assert.equal(woPayloads.length, 1);
     assert.equal(woPayloads[0].ahuNoMode, "MANUAL");
     assert.equal(woPayloads[0].ahuNo, "AHU-MAN-101");
+    wrt.resetHookIndex();
+    tree = WoCreateComp({ isOpen: true, salesOrderId: "so-2", onClose: () => {}, onSuccess: () => {} });
+    const createSuccessText = textContent(tree);
+    assert.ok(createSuccessText.includes("AHU-MAN-101"), "Work Order creation summary must display entered AHU number");
+    assert.equal(createSuccessText.includes("AHU No:"), false, "Work Order creation summary must not display 'AHU No:' prefix");
 
     // WorkOrderDetailModal displays Work Order No. and AHU No. together
     const woDetailFactory = await loadJsxComponent(
       "src/pages/work-orders/WorkOrderDetailModal.jsx",
       (rt) =>
         buildCommonMocks(rt, {
-          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => {} },
+          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => { } },
           "../../context/AuthContext": { __esModule: true, useAuth: () => ({ user: { permissions: ["*"] }, hasPermission: () => true }) },
           "../../features/workOrders/workOrdersApi": {
             __esModule: true,
@@ -1094,9 +1100,73 @@ describe("Sales Order Module Enhancements - Frontend", () => {
     );
     const wdrt = createHooksRuntime();
     const WoDetailComp = woDetailFactory(wdrt);
-    const wdTree = WoDetailComp({ isOpen: true, workOrderId: "wo-1", onClose: () => {} });
+    const wdTree = WoDetailComp({ isOpen: true, workOrderId: "wo-1", onClose: () => { } });
     const wdText = textContent(wdTree);
     assert.ok(wdText.includes("WO-000002"));
-    assert.ok(wdText.includes("AHU No: AHU-000001"));
+    assert.ok(wdText.includes("AHU-000001"));
+    assert.equal(wdText.includes("AHU No:"), false, "WorkOrderDetailModal must not display 'AHU No:' prefix");
+
+    // WorkOrderList displays AHU number without 'AHU No:' prefix
+    const woListFactory = await loadJsxComponent(
+      "src/pages/work-orders/WorkOrderList.jsx",
+      (rt) =>
+        buildCommonMocks(rt, {
+          "react-router-dom": { __esModule: true, useLocation: () => ({ state: null, search: "" }), useNavigate: () => () => {} },
+          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => {} },
+          "../../context/AuthContext": { __esModule: true, useAuth: () => ({ user: { permissions: ["*"] }, hasPermission: () => true }) },
+          "../../features/salesOrders/salesOrdersApi": { __esModule: true, useGetSalesOrdersQuery: () => ({ data: { salesOrders: [] }, isLoading: false }) },
+          "../../features/products/productsApi": { __esModule: true, useGetProductsQuery: () => ({ data: { items: [] }, isLoading: false }) },
+          "../../features/masterData/masterDataApi": { __esModule: true, useGetPlantsQuery: () => ({ data: { plants: [] }, isLoading: false }) },
+          "../../components/common/PageHeader": { __esModule: true, default: ({ title, actions }) => rt.React.createElement("div", {}, title, actions) },
+          "../../components/common/DataTable": {
+            __esModule: true,
+            default: ({ columns = [], data = [] }) =>
+              rt.React.createElement(
+                "div",
+                {},
+                data.map((row) =>
+                  rt.React.createElement(
+                    "div",
+                    { key: row._id },
+                    columns.map((col) => (col.render ? col.render(row[col.key], row) : row[col.key]))
+                  )
+                )
+              ),
+          },
+          "../../features/workOrders/workOrdersApi": {
+            __esModule: true,
+            useGetWorkOrdersQuery: () => ({
+              data: {
+                workOrders: [
+                  {
+                    _id: "wo-1",
+                    workOrderNo: "WO-000002",
+                    ahuNo: "AHU-000001",
+                    source: "SALES_ORDER",
+                    status: "DRAFT",
+                    productionQuantity: 10,
+                    salesOrder: { salesOrderNo: "SO-000002" },
+                  },
+                ],
+              },
+              isLoading: false,
+              refetch: () => {},
+            }),
+          },
+          "./WorkOrderCreateModal": { __esModule: true, default: () => null },
+          "./WorkOrderEditModal": { __esModule: true, default: () => null },
+          "./WorkOrderDetailModal": { __esModule: true, default: () => null },
+          "./WorkOrderActionModal": { __esModule: true, default: () => null },
+          "./MaterialIssueModal": { __esModule: true, default: () => null },
+          "./ProductionExecutionModal": { __esModule: true, default: () => null },
+        })
+    );
+    const wlrt = createHooksRuntime();
+    const WoListComp = woListFactory(wlrt);
+    const wlTree = WoListComp({});
+    const wlText = textContent(wlTree);
+    assert.ok(wlText.includes("WO-000002"));
+    assert.ok(wlText.includes("AHU-000001"));
+    assert.equal(wlText.includes("AHU No:"), false, "WorkOrderList must not display 'AHU No:' prefix");
   });
 });

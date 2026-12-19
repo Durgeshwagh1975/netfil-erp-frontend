@@ -800,7 +800,7 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                               </button>
                               {wo.ahuNo && (
                                 <div className="mt-0.5 text-[11px] font-mono font-semibold text-indigo-700">
-                                  AHU No: {wo.ahuNo}
+                                  {wo.ahuNo}
                                 </div>
                               )}
                             </td>
