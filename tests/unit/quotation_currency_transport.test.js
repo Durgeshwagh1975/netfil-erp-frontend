@@ -9,6 +9,9 @@ import {
   formatQuotationAmount,
   resolveModeOfTransportDisplay,
   buildTransportModeOptions,
+  isDomesticQuotation,
+  isGstApplicableForQuotation,
+  roundToTwoDecimals,
 } from "../../src/utils/quotationCurrency.js";
 import {
   TAB_MODE_OF_TRANSPORT,
@@ -325,7 +328,15 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
           return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
         }
         if (spec.endsWith("quotationCurrency")) {
-          return { resolveQuotationCurrency, formatQuotationAmount, resolveModeOfTransportDisplay, buildTransportModeOptions };
+          return {
+            resolveQuotationCurrency,
+            formatQuotationAmount,
+            resolveModeOfTransportDisplay,
+            buildTransportModeOptions,
+            isDomesticQuotation,
+            isGstApplicableForQuotation,
+            roundToTwoDecimals,
+          };
         }
         if (spec.includes("FormField")) {
           return { Input: mk("input"), Select: mk("select"), AsyncSelect: mk("async-select") };
@@ -482,7 +493,13 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
           return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
         }
         if (spec.endsWith("quotationCurrency")) {
-          return { resolveQuotationCurrency, resolveModeOfTransportDisplay };
+          return {
+            resolveQuotationCurrency,
+            resolveModeOfTransportDisplay,
+            isDomesticQuotation,
+            isGstApplicableForQuotation,
+            roundToTwoDecimals,
+          };
         }
         if (spec.includes("Modal") || spec.includes("Button") || spec.includes("Alert") || spec.includes("StatusBadge")) {
           return mk("div");
@@ -506,7 +523,8 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
     const exportTxt = textContent(exportTree);
     assert.ok(exportTxt.includes("Currency: USD"));
     assert.ok(exportTxt.includes("Unit Rate ($)"));
-    assert.ok(exportTxt.includes("$11,800.00"));
+    assert.ok(exportTxt.includes("$10,000.00"));
+    assert.ok(!exportTxt.includes("1,800"), "Export detail view must not add GST charge");
     assert.ok(exportTxt.includes("Mode of Transport: AIR"));
 
     // Domestic view must hide Mode of Transport even if historical field exists on quotation
@@ -562,7 +580,13 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
           return { groupActiveTermsByType };
         }
         if (spec.endsWith("quotationCurrency")) {
-          return { resolveQuotationCurrency, buildTransportModeOptions };
+          return {
+            resolveQuotationCurrency,
+            buildTransportModeOptions,
+            isDomesticQuotation,
+            isGstApplicableForQuotation,
+            roundToTwoDecimals,
+          };
         }
         if (spec.includes("FormField")) return { Input: mk("input"), Select: mk("select") };
         if (spec.includes("Modal") || spec.includes("Button") || spec.includes("Alert")) return mk("div");
