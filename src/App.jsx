@@ -28,6 +28,7 @@ const TermsMasterList = lazy(() => import('./pages/terms/TermsMasterList'));
 const AhuList = lazy(() => import('./pages/ahu/AhuList'));
 const AhuDetail = lazy(() => import('./pages/ahu/AhuDetail'));
 const AhuComponentList = lazy(() => import('./pages/ahu-components/AhuComponentList'));
+const FilterMasterList = lazy(() => import('./pages/filters/FilterMasterList'));
 const ClientList = lazy(() => import('./pages/clients/ClientList'));
 const RequirementList = lazy(() => import('./pages/requirements/RequirementList'));
 const EnquiryMis = lazy(() => import('./pages/requirements/EnquiryMis'));
@@ -53,6 +54,7 @@ const SupplierForm = lazy(() => import('./pages/suppliers/SupplierForm'));
 const SupplierDetail = lazy(() => import('./pages/suppliers/SupplierDetail'));
 const StoreList = lazy(() => import('./pages/store/StoreList'));
 const RawMaterialList = lazy(() => import('./pages/inventory/RawMaterialList'));
+const RawMaterialPriceApprovals = lazy(() => import('./pages/inventory/RawMaterialPriceApprovals'));
 const InventoryStockList = lazy(() => import('./pages/inventory/InventoryStockList'));
 const StockTransactionsList = lazy(() => import('./pages/inventory/StockTransactionsList'));
 const QualityInspectionList = lazy(() => import('./pages/quality/QualityInspectionList'));
@@ -60,7 +62,12 @@ const AdminApprovals = lazy(() => import('./pages/admin/AdminApprovals'));
 
 const ItemListRoute = () => {
   const navigate = useNavigate();
-  return <ItemList onOpenAhuCatalog={() => navigate('/ahus')} />;
+  return (
+    <ItemList
+      onOpenAhuCatalog={() => navigate('/ahus')}
+      onOpenFilterCatalog={() => navigate('/filters')}
+    />
+  );
 };
 
 function App() {
@@ -501,6 +508,18 @@ function App() {
                     />
                   </Route>
 
+                  {/* Protected Raw Material Price Review & Approval Route */}
+                  <Route element={<ProtectedRoute requiredPermission="RAW_MATERIAL_PRICE_APPROVE" />}>
+                    <Route
+                      path="/raw-material-price-approvals"
+                      element={
+                        <ErrorBoundary level="module" title="Raw Material Price Approvals Error">
+                          <RawMaterialPriceApprovals />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
                   {/* Protected Inventory Stock & Movement Routes */}
                   <Route element={<ProtectedRoute requiredPermission={["INVENTORY_STOCK_VIEW", "STORE_VIEW"]} />}>
                     <Route
@@ -621,6 +640,46 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Item Master Error">
                           <ItemListRoute />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/filters"
+                      element={
+                        <ErrorBoundary level="module" title="Filter Master Error">
+                          <FilterMasterList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Master Routes */}
+                  <Route element={<ProtectedRoute requiredPermission="AHU_VIEW" />}>
+                    <Route
+                      path="/ahus"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Master Error">
+                          <AhuList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/ahus/:id"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Detail Error">
+                          <AhuDetail />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Component Master Route */}
+                  <Route element={<ProtectedRoute requiredPermission={['AHU_COMPONENT_VIEW', 'AHU_VIEW']} />}>
+                    <Route
+                      path="/ahu-components"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Component Master Error">
+                          <AhuComponentList />
                         </ErrorBoundary>
                       }
                     />

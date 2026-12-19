@@ -15,6 +15,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import AhuFormModal from './AhuFormModal';
 import AhuComponentAssignmentModal from './components/AhuComponentAssignmentModal';
 import AhuTechnicalDetailForm from './components/AhuTechnicalDetailForm';
+import AhuCoilSection from './components/AhuCoilSection';
 import {
   AHU_TYPE_OPTIONS,
   AHU_CONSTRUCTION_TYPE_OPTIONS,
@@ -453,6 +454,16 @@ const AhuDetail = () => {
           </div>
         )}
       </div>
+
+      {/* Coil Assignments & Technical Details Section (Independent of Components) */}
+      <AhuCoilSection
+        mode="persisted"
+        ahuId={ahu._id}
+        initialCoils={ahu.coilAssignments || []}
+        canCreateCoils={canAssignComponents}
+        canEditCoils={canEdit}
+        onSuccess={(msg) => setSuccessMessage(msg)}
+      />
 
       <AhuFormModal
         ahu={ahu}

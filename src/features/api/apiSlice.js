@@ -18,6 +18,8 @@ export const apiSlice = createApi({
     'Roles',
     'Products',
     'RawMaterials',
+    'RawMaterialPriceSubmissions',
+    'Mocs',
     'ItemGroups',
     'ItemCategories',
     'Specifications',
@@ -50,6 +52,7 @@ export const apiSlice = createApi({
     'AhuComponents',
     'AhuFilterOptions',
     'AhuMeta',
+    'AhuCoilTypes',
   ],
   endpoints: () => ({}),
 });

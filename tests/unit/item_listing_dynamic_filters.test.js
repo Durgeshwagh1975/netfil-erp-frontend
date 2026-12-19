@@ -5,6 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
 import {
+  resolveCatalogPriceDisplay,
+} from "../../src/utils/rawMaterialPriceHelper.js";
+import {
   DEFAULT_LISTING_FILTERS,
   getVisibleListingFilters,
   handleItemTypeFilterChange,
@@ -208,6 +211,7 @@ describe("Item Catalog Dynamic Listing Filters - Frontend", () => {
         },
         "lucide-react": iconStub,
         "../../utils/itemListingFilters": { __esModule: true, ...listingHelpers },
+        "../../utils/rawMaterialPriceHelper": { __esModule: true, resolveCatalogPriceDisplay },
         "../../context/AuthContext": {
           __esModule: true,
           useAuth: () => ({ hasPermission: () => true }),
@@ -395,6 +399,13 @@ describe("Item Catalog Dynamic Listing Filters - Frontend", () => {
         },
         "lucide-react": iconStub,
         "../../utils/itemListingFilters": { __esModule: true, ...listingHelpers },
+        "../../utils/rawMaterialPriceHelper": {
+          __esModule: true,
+          RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
+          formatPriceApprovalStatus: () => ({ key: "NOT_SUBMITTED", label: "Not Approved" }),
+          formatRawMaterialAmount: (v) => String(v ?? "—"),
+          resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
+        },
         "../../context/AuthContext": { __esModule: true, useAuth: () => ({ hasPermission: () => true }) },
         "../../components/ui/PageHeader": { __esModule: true, default: ({ title, actions }) => React.createElement("div", {}, title, actions) },
         "../../components/ui/DataTable": {

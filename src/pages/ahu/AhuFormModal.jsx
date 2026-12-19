@@ -17,8 +17,11 @@ import {
   AHU_CONSTRUCTION_TYPE_OPTIONS,
   AHU_INSULATION_TYPE_OPTIONS,
   STANDARD_SKIN_SPEC_PRESETS,
+  buildCoilTechnicalPayload,
+  validateCoilTechnicalForm,
   extractApiErrorMessage,
 } from './ahuConstants';
+import AhuCoilSection from './components/AhuCoilSection';
 import { RotateCcw, CheckSquare, Square } from 'lucide-react';
 
 const toSkinFormState = (spec, fallback) => {
@@ -80,6 +83,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
   const { hasPermission } = useAuth();
   const canViewUoms = hasPermission('UOM_VIEW');
   const canViewItems = hasPermission('ITEM_VIEW');
+  const canManageCoils = isEditMode ? hasPermission('AHU_EDIT') : true;
 
   const { data: metaData } = useGetAhuMetaQuery(undefined, { skip: !isOpen });
   const { data: uomsData, error: uomError } = useGetUOMsQuery(undefined, {
@@ -140,6 +144,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
   );
 
   const [selectedComponentIds, setSelectedComponentIds] = useState([]);
+  const [draftCoils, setDraftCoils] = useState([]);
   const [catalogItemMeta, setCatalogItemMeta] = useState({ label: '', secondaryLabel: '' });
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -198,6 +203,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         setCatalogItemMeta({ label: '', secondaryLabel: '' });
       }
       setSelectedComponentIds([]);
+      setDraftCoils([]);
     } else {
       setFormData({
         name: '',
@@ -233,6 +239,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         )
       );
       setSelectedComponentIds([]);
+      setDraftCoils([]);
       setCatalogItemMeta({ label: '', secondaryLabel: '' });
     }
     setErrorMessage('');
@@ -447,6 +454,20 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
       payload.componentIds = selectedComponentIds;
     }
 
+    if (!isEditMode && draftCoils.length > 0) {
+      for (const entry of draftCoils) {
+        const coilErr = validateCoilTechnicalForm(entry.technicalValues);
+        if (coilErr) {
+          setErrorMessage(coilErr);
+          return;
+        }
+      }
+      payload.coilAssignments = draftCoils.map((entry) => ({
+        coilTypeId: entry.coilTypeId,
+        ...buildCoilTechnicalPayload(entry.technicalValues),
+      }));
+    }
+
     setSubmitting(true);
     try {
       let res;
@@ -475,7 +496,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
       isOpen={isOpen}
       onClose={onClose}
       title={isEditMode ? `Edit AHU — ${ahu.name}` : 'Create AHU'}
-      size="lg"
+      size="xl"
       footer={
         <div className="flex items-center justify-end gap-2 w-full">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
@@ -792,8 +813,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
             className="sm:col-span-2"
             helperText={
               canViewItems
-                ? 'Optional link to an active Item Catalog record with productType AHU.'
-                : 'Requires ITEM_VIEW permission to browse AHU Item Catalog records.'
+                ? 'Optional: select an existing AHU Item Catalog record to reuse, or leave blank to automatically create & link one in Items Catalog.'
+                : 'Leave blank to automatically register & link a new AHU record in Items Catalog (requires ITEM_VIEW to browse existing items).'
             }
           >
             <AsyncSelect
@@ -804,7 +825,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
               loadOptions={loadAhuCatalogOptions}
               defaultOptions={canViewItems}
               disabled={submitting || !canViewItems}
-              placeholder={canViewItems ? 'Search AHU catalog items...' : 'Unavailable without ITEM_VIEW'}
+              placeholder={canViewItems ? 'Search AHU catalog items (or leave blank to auto-create)...' : 'Auto-created on save'}
               onChange={(e, selected) => {
                 setFormData((prev) => ({ ...prev, catalogItem: e.target.value || '' }));
                 setCatalogItemMeta({
@@ -831,7 +852,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
           </FormField>
         </div>
 
-        {/* Optional Initial Component Assignment on Create */}
+        {/* Section A: Initial Component Assignment on Create */}
         {!isEditMode && activeComponents.length > 0 && (
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -875,6 +896,32 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
               })}
             </div>
           </div>
+        )}
+
+        {/* Section B: Independent Coil Configuration (Create Draft & Edit Persisted) */}
+        {!isEditMode ? (
+          <AhuCoilSection
+            mode="draft"
+            draftCoils={draftCoils}
+            onDraftCoilsChange={setDraftCoils}
+            canEditCoils={true}
+            isActive={isOpen}
+            disabled={submitting}
+            compact
+          />
+        ) : (
+          <AhuCoilSection
+            mode="persisted"
+            ahuId={ahu._id}
+            initialCoils={ahu?.coilAssignments || []}
+            canEditCoils={canManageCoils}
+            isActive={isOpen}
+            disabled={submitting}
+            compact
+            onSuccess={(msg) => {
+              if (onSuccess) onSuccess(ahu, msg, false);
+            }}
+          />
         )}
       </form>
     </Modal>
