@@ -32,6 +32,7 @@ import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import { calculateOuterFilterCfm } from '../../utils/filterCfmHelper';
+import { formatItemCodeWithCategory } from '../../utils/itemListingFilters';
 import {
   formatRawMaterialAmount,
 } from '../../utils/rawMaterialPriceHelper';
@@ -279,26 +280,6 @@ const ItemFormModal = ({
   const lookupRequestIdRef = useRef(0);
   const [createdItemCode, setCreatedItemCode] = useState('');
 
-  const displayItemCode = useMemo(() => {
-    if (createdItemCode) return createdItemCode;
-    if (isEditMode) return formData.itemCode || '—';
-    if (formData.productType === 'FILTER') {
-      if (!filterType) return '';
-      if (nextCodeRes?.filterType === filterType && nextCodeRes?.nextItemCode) {
-        return nextCodeRes.nextItemCode;
-      }
-      if (isFetchingNextCode) {
-        return filterType === 'BOX' ? 'Generating NFB...' : 'Generating NFF...';
-      }
-      return filterType === 'BOX'
-        ? (nextCodeRes?.nextItemCode || 'NFB-0001')
-        : (nextCodeRes?.nextItemCode || 'NFF-0001');
-    }
-    return rawMaterialOnly
-      ? (rawFormDataRes?.nextItemCode || 'AUTO GENERATED')
-      : (nextCodeRes?.nextItemCode || 'AUTO GENERATED');
-  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isFetchingNextCode]);
-
   useEffect(() => {
     if (!isEditMode) {
       if (formData.productType === 'FILTER') {
@@ -380,6 +361,34 @@ const ItemFormModal = ({
 
     return active;
   }, [catsRes, rawFormDataRes, rawMaterialOnly, isEditMode, item]);
+
+  const selectedCategoryCode = useMemo(() => {
+    const selectedCat = itemCategories.find((c) => String(c._id) === String(formData.itemCategory));
+    return selectedCat?.categoryCode || item?.itemCategory?.categoryCode || '';
+  }, [itemCategories, formData.itemCategory, item]);
+
+  const displayItemCode = useMemo(() => {
+    if (createdItemCode) return formatItemCodeWithCategory(createdItemCode, selectedCategoryCode);
+    if (isEditMode) return formatItemCodeWithCategory(formData.itemCode, selectedCategoryCode) || '—';
+    if (formData.productType === 'FILTER') {
+      if (!filterType) return '';
+      if (nextCodeRes?.filterType === filterType && nextCodeRes?.nextItemCode) {
+        return nextCodeRes.nextItemCode;
+      }
+      if (isFetchingNextCode) {
+        return filterType === 'BOX' ? 'Generating NFB...' : 'Generating NFF...';
+      }
+      return filterType === 'BOX'
+        ? (nextCodeRes?.nextItemCode || 'NFB-0001')
+        : (nextCodeRes?.nextItemCode || 'NFF-0001');
+    }
+    const rawNextCode = rawMaterialOnly
+      ? rawFormDataRes?.nextItemCode
+      : nextCodeRes?.nextItemCode;
+    return rawNextCode
+      ? formatItemCodeWithCategory(rawNextCode, selectedCategoryCode)
+      : 'AUTO GENERATED';
+  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isFetchingNextCode, selectedCategoryCode]);
 
   const uoms = useMemo(() => {
     const raw = rawMaterialOnly ? (rawFormDataRes?.uoms || []) : (uomsRes?.uoms || []);
@@ -2039,11 +2048,15 @@ const ItemFormModal = ({
       setCreatedItemCode(savedItem.itemCode);
       setFormData((prev) => ({ ...prev, itemCode: savedItem.itemCode }));
     }
+    const displayCreatedCode = formatItemCodeWithCategory(
+      savedItem?.itemCode,
+      savedItem?.itemCategory?.categoryCode || selectedCategoryCode
+    );
     setSuccessMessage(
       isEditMode
         ? 'Item updated successfully!'
-        : (savedItem?.itemCode
-          ? `Item created successfully! Assigned Item Code: ${savedItem.itemCode}`
+        : (displayCreatedCode
+          ? `Item created successfully! Assigned Item Code: ${displayCreatedCode}`
           : 'Item created successfully!')
     );
     setTimeout(() => {
@@ -2397,7 +2410,7 @@ const ItemFormModal = ({
       onClose={onClose}
       title={
         isEditMode
-          ? `Edit Item — ${formData.itemCode}`
+          ? `Edit Item — ${displayItemCode}`
           : rawMaterialOnly
             ? 'Add Raw Material'
             : filterOnly

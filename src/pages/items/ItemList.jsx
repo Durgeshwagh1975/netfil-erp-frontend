@@ -13,6 +13,7 @@ import {
   handleItemTypeFilterChange,
   buildItemListingQueryArgs,
   hasActiveListingFilters,
+  formatItemCodeWithCategory,
   getProductTypeBadgeConfig,
 } from '../../utils/itemListingFilters';
 import { resolveCatalogPriceDisplay } from '../../utils/rawMaterialPriceHelper';
@@ -190,7 +191,9 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
           imageUrl: res.imageUrl,
           imagePublicId: res.imagePublicId || '',
         }));
-        setSuccessMessage(`Image updated successfully for ${imageModalItem.itemCode}`);
+        setSuccessMessage(
+          `Image updated successfully for ${formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}`
+        );
       } else {
         setImageModalError(res.message || 'Failed to replace image.');
       }
@@ -215,7 +218,9 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
           imageUrl: '',
           imagePublicId: '',
         }));
-        setSuccessMessage(`Image removed for ${imageModalItem.itemCode}`);
+        setSuccessMessage(
+          `Image removed for ${formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}`
+        );
       } else {
         setImageModalError(res.message || 'Failed to remove image.');
       }
@@ -241,7 +246,8 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
     setSuccessMessage('');
     try {
       const res = await deleteItemMutation(itemToDelete._id).unwrap();
-      setSuccessMessage(res.message || `Item "${itemToDelete.itemName}" (${itemToDelete.itemCode}) deleted successfully.`);
+      const displayCode = formatItemCodeWithCategory(itemToDelete.itemCode, itemToDelete.itemCategory?.categoryCode);
+      setSuccessMessage(res.message || `Item "${itemToDelete.itemName}" (${displayCode}) deleted successfully.`);
       setIsDeleteDialogOpen(false);
       setItemToDelete(null);
     } catch (err) {
@@ -324,9 +330,9 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
       key: 'itemCode',
       header: 'Item Code',
       width: '140px',
-      render: (val) => (
+      render: (val, row) => (
         <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50/80 px-2.5 py-1 rounded border border-blue-200/80 inline-block shadow-2xs">
-          {val}
+          {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
         </span>
       ),
     },
@@ -857,7 +863,7 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
               setImageModalError('');
             }
           }}
-          title={`Product Image — ${imageModalItem.itemCode}`}
+          title={`Product Image — ${formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}`}
           size="md"
           footer={
             <div className="flex items-center justify-between w-full">
@@ -905,7 +911,7 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-bold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded">
-                  {imageModalItem.itemCode}
+                  {formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}
                 </span>
                 <span className="text-xs text-slate-500 font-medium">
                   {imageModalItem.productType || 'ITEM'}

@@ -697,6 +697,38 @@ function App() {
                     />
                   </Route>
 
+                  {/* Protected AHU Master Routes */}
+                  <Route element={<ProtectedRoute requiredPermission="AHU_VIEW" />}>
+                    <Route
+                      path="/ahus"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Master Error">
+                          <AhuList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/ahus/:id"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Detail Error">
+                          <AhuDetail />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Component Master Route */}
+                  <Route element={<ProtectedRoute requiredPermission={['AHU_COMPONENT_VIEW', 'AHU_VIEW']} />}>
+                    <Route
+                      path="/ahu-components"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Component Master Error">
+                          <AhuComponentList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
                   {/* Default Redirect */}
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />

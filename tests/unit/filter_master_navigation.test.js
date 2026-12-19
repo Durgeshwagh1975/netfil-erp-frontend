@@ -153,6 +153,7 @@ async function loadItemFormModal(React) {
     if (subcomp) return subcomp;
     if (id === "./components/itemFormConstants") return itemFormConstants;
     if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
+    if (id === "../../utils/itemListingFilters") return listingHelpers;
     if (id === "../../utils/rawMaterialPriceHelper") return rawMaterialPriceHelper;
     if (id === "../../components/drawing/DrawingSelector") return () => null;
     if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;

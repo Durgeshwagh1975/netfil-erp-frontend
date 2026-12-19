@@ -311,6 +311,7 @@ export const {
   useGetAhuMetaQuery,
   useGetAhusQuery,
   useGetAhuByIdQuery,
+  useLazyGetAhuByIdQuery,
   useCreateAhuMutation,
   useUpdateAhuMutation,
   useUpdateAhuStatusMutation,

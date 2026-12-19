@@ -183,6 +183,7 @@ describe("Raw Material – No. of Items Per Purchase Unit - Frontend", () => {
           if (id === "../../components/ui/Alert") return uiStubs.Alert;
           if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
           if (id === "../../utils/filterCfmHelper") return cfmMod.exports;
+          if (id === "../../utils/itemListingFilters") return { formatItemCodeWithCategory: (c) => c || "" };
           if (id === "../../utils/rawMaterialPriceHelper") {
             return {
               RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }],
@@ -347,6 +348,7 @@ describe("Raw Material – No. of Items Per Purchase Unit - Frontend", () => {
         }
         if (id === "../../utils/itemListingFilters") {
           return {
+            formatItemCodeWithCategory: (c) => c || "",
             getProductTypeLabel: (pType) =>
               pType === "FILTER" ? "Filter" : pType === "COIL" ? "Coil" : pType === "AHU" ? "AHU" : "Raw Item",
           };
@@ -423,6 +425,7 @@ describe("Raw Material – No. of Items Per Purchase Unit - Frontend", () => {
         if (id === "../../components/ui/FormField") return { FormField: ({ children }) => hooks2.React.createElement("div", {}, children), Input: () => null, Select: () => null };
         if (id === "../items/ItemFormModal") return () => null;
         if (id === "./RawMaterialPriceHistoryModal") return () => null;
+        if (id === "../../utils/itemListingFilters") return { formatItemCodeWithCategory: (c) => c || "" };
         if (id === "../../utils/rawMaterialPriceHelper") {
           return {
             RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }],

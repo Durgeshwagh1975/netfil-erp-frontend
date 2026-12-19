@@ -13,7 +13,7 @@ import {
   formatRawMaterialAmount,
   resolveCatalogPriceDisplay,
 } from '../../utils/rawMaterialPriceHelper';
-import { getProductTypeLabel } from '../../utils/itemListingFilters';
+import { formatItemCodeWithCategory, getProductTypeLabel } from '../../utils/itemListingFilters';
 import { Edit, Sliders, Layers, Package, Scale, ShieldCheck, FileText, History, Maximize2, Wind, Trash2 } from 'lucide-react';
 
 const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }) => {
@@ -82,6 +82,8 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
 
   if (!isOpen || !item) return null;
 
+  const displayItemCode = formatItemCodeWithCategory(item.itemCode, item.itemCategory?.categoryCode);
+
   const formatBondingDisplay = (val) => {
     if (!val) return '—';
     if (val === 'White Adhesive (Ceramic)' || val === 'White Adhesive') {
@@ -147,7 +149,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Item Details — ${item.itemCode}`}
+      title={`Item Details — ${displayItemCode}`}
       size="2xl"
       footer={
         <>
@@ -247,7 +249,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                     Product Image
                   </span>
                   <h4 className="text-sm font-semibold mt-1 text-white">{item.itemName}</h4>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5">{item.itemCode}</p>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">{displayItemCode}</p>
                 </div>
               </div>
             )}
@@ -258,7 +260,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   Item Code
                 </div>
                 <div className="font-mono text-sm font-bold text-primary-700 mt-0.5">
-                  {item.itemCode}
+                  {displayItemCode}
                 </div>
               </div>
 
