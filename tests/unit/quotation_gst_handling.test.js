@@ -126,6 +126,7 @@ function createFormModalRequire(
         useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
         useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
         useGetQuotationByIdQuery: () => getQuotationByIdResult,
+        useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
       };
     }
     if (id.endsWith("masterDataApi")) {
@@ -177,6 +178,20 @@ function createFormModalRequire(
         Input: (p) => hooks.React.createElement("input", p),
         Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
         AsyncSelect: (p) => hooks.React.createElement("input", p),
+      };
+    }
+    if (id.includes("SparePartQuotationSection")) {
+      return {
+        __esModule: true,
+        default: () => null,
+        createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+      };
+    }
+    if (id.includes("ServiceQuotationSection")) {
+      return {
+        __esModule: true,
+        default: () => null,
+        createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
       };
     }
     if (id.includes("ConfirmDialog")) {

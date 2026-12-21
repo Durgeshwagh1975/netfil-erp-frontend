@@ -232,6 +232,23 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
   test("AhuFormModal submits registerInItemCatalog: true by default when catalogItem is blank, and omits it when catalogItem is selected", async () => {
     const hooks = createHooks();
     const createdPayloads = [];
+    const modalMock = ({ isOpen, children, footer }) =>
+      isOpen ? hooks.React.createElement("div", {}, children, footer) : null;
+    const buttonMock = ({ children, onClick, ...p }) =>
+      hooks.React.createElement("button", { onClick, ...p }, children);
+
+    const AhuConfigurationModal = await compileJsx(
+      "src/pages/ahu/components/AhuConfigurationModal.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../components/ui/Modal") return modalMock;
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return () => null;
+        if (id === "./AhuCoilSection") return () => null;
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
+      }
+    );
 
     const AhuFormModal = await compileJsx("src/pages/ahu/AhuFormModal.jsx", (id) => {
       if (id === "react") return { ...hooks.React, default: hooks.React };
@@ -247,7 +264,7 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
             }),
           ],
           useUpdateAhuMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useGetAhuComponentsQuery: () => ({ data: { components: [] } }),
+          useGetAhuComponentsQuery: () => ({ isLoading: false, data: { components: [] } }),
         };
       }
       if (id === "../../features/masterData/masterDataApi") {
@@ -257,13 +274,8 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
         return { useLazyGetItemsQuery: () => [() => ({ unwrap: async () => ({ items: [] }) })] };
       }
       if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
-      if (id === "../../components/ui/Modal") {
-        return ({ isOpen, children, footer }) =>
-          isOpen ? hooks.React.createElement("div", {}, children, footer) : null;
-      }
-      if (id === "../../components/ui/Button") {
-        return ({ children, onClick, ...p }) => hooks.React.createElement("button", { onClick, ...p }, children);
-      }
+      if (id === "../../components/ui/Modal") return modalMock;
+      if (id === "../../components/ui/Button") return buttonMock;
       if (id === "../../components/ui/Alert") return () => null;
       if (id === "../../components/ui/FormField") {
         return {
@@ -274,6 +286,7 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
         };
       }
       if (id === "./components/AhuCoilSection") return () => null;
+      if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
       if (id === "./ahuConstants") return ahuConstants;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuFormModal import: ${id}`);
@@ -292,6 +305,10 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
       target: { name: "uom", value: "uom-1" },
     });
     tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() {},
+    });
+    tree = render();
     await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
       preventDefault() {},
     });
@@ -301,8 +318,14 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
 
     // Selecting an existing catalogItem passes it to reuse existing catalog record without duplicate creation
     tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Back")[0].props.onClick();
+    tree = render();
     const asyncNode = collectNodes(tree, (n) => n.props?.["data-async"] === "catalogItem")[0];
     asyncNode.props.onSelectMock({ target: { value: "item-existing-ahu" } }, { label: "ITEM-000007" });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() {},
+    });
     tree = render();
     await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
       preventDefault() {},

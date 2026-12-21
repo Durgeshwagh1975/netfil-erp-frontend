@@ -104,8 +104,6 @@ export const resolveItemTechnicalSpecs = (itemObj = null, fallbackDims = {}) => 
   };
 };
 
-export const CMH_TO_CFM_FACTOR = 0.5885777787;
-
 export const INITIAL_AHU_FILTERS = Object.freeze({
   ahuType: '',
   constructionType: '',
@@ -121,20 +119,12 @@ export const formatAirflowNumber = (num) => {
   return Number.isNaN(rounded) ? '' : String(rounded === 0 ? 0 : rounded);
 };
 
-export const convertAirflow = (rawValue, fromUnit = 'CMH') => {
-  const normalizedUnit = String(fromUnit || 'CMH').trim().toUpperCase() === 'CFM' ? 'CFM' : 'CMH';
-  const convertedUnit = normalizedUnit === 'CFM' ? 'CMH' : 'CFM';
-
+export const validateAirflowValue = (rawValue) => {
   if (rawValue === null || rawValue === undefined || String(rawValue).trim() === '') {
     return {
       isValid: true,
       isEmpty: true,
-      inputUnit: normalizedUnit,
-      inputValue: null,
-      cfm: '',
-      cmh: '',
-      convertedUnit,
-      convertedValue: '',
+      value: '',
       error: '',
     };
   }
@@ -144,44 +134,34 @@ export const convertAirflow = (rawValue, fromUnit = 'CMH') => {
     return {
       isValid: false,
       isEmpty: false,
-      inputUnit: normalizedUnit,
-      inputValue: null,
-      cfm: '',
-      cmh: '',
-      convertedUnit,
-      convertedValue: '',
+      value: '',
       error: 'Airflow value must be a valid non-negative number.',
     };
   }
 
-  if (normalizedUnit === 'CMH') {
-    const formattedCmh = formatAirflowNumber(num);
-    const formattedCfm = formatAirflowNumber(num * CMH_TO_CFM_FACTOR);
-    return {
-      isValid: true,
-      isEmpty: false,
-      inputUnit: 'CMH',
-      inputValue: num,
-      cmh: formattedCmh,
-      cfm: formattedCfm,
-      convertedUnit: 'CFM',
-      convertedValue: formattedCfm,
-      error: '',
-    };
-  }
-
-  const formattedCfm = formatAirflowNumber(num);
-  const formattedCmh = formatAirflowNumber(num / CMH_TO_CFM_FACTOR);
   return {
     isValid: true,
     isEmpty: false,
-    inputUnit: 'CFM',
-    inputValue: num,
-    cfm: formattedCfm,
-    cmh: formattedCmh,
-    convertedUnit: 'CMH',
-    convertedValue: formattedCmh,
+    value: formatAirflowNumber(num),
     error: '',
+  };
+};
+
+export const resolveAhuAirflowDefaults = (ahuRecord) => {
+  if (!ahuRecord || typeof ahuRecord !== 'object') {
+    return { cmh: '', cfm: '' };
+  }
+
+  const parseFlow = (raw) => {
+    if (raw === null || raw === undefined || String(raw).trim() === '') return '';
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return '';
+    return formatAirflowNumber(num);
+  };
+
+  return {
+    cmh: parseFlow(ahuRecord.cmh),
+    cfm: parseFlow(ahuRecord.cfm),
   };
 };
 

@@ -269,6 +269,7 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
             useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
             useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
             useGetQuotationByIdQuery: () => ({ data: null, isLoading: false }),
+            useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
           };
         }
         if (spec.endsWith("masterDataApi")) {
@@ -340,6 +341,20 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
         }
         if (spec.includes("FormField")) {
           return { Input: mk("input"), Select: mk("select"), AsyncSelect: mk("async-select") };
+        }
+        if (spec.includes("SparePartQuotationSection")) {
+          return {
+            __esModule: true,
+            default: () => null,
+            createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+          };
+        }
+        if (spec.includes("ServiceQuotationSection")) {
+          return {
+            __esModule: true,
+            default: () => null,
+            createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
+          };
         }
         if (spec.includes("Modal") || spec.includes("ConfirmDialog") || spec.includes("Button") || spec.includes("Alert")) return mk("div");
         if (spec.includes("QuotationRateSuggestion") || spec.includes("DrawingSelector")) return mk("div");

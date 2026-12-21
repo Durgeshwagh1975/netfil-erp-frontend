@@ -3,6 +3,7 @@ import {
   useCreateQuotationMutation,
   useUpdateQuotationMutation,
   useGetQuotationByIdQuery,
+  useGetQuotationsQuery,
 } from '../../features/quotations/quotationsApi';
 import { useLazyGetClientsQuery, useGetUOMsQuery, useGetTermsQuery } from '../../features/masterData/masterDataApi';
 import {
@@ -29,9 +30,11 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
-import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw, Wrench, Briefcase } from 'lucide-react';
 import QuotationRateSuggestion from './QuotationRateSuggestion';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
+import SparePartQuotationSection, { createEmptySparePartLine } from './components/SparePartQuotationSection';
+import ServiceQuotationSection, { createEmptyServiceLine } from './components/ServiceQuotationSection';
 import {
   resolveQuotationCurrency,
   buildTransportModeOptions,
@@ -53,6 +56,31 @@ export const QUOTATION_LINE_GROUPS = [
   { value: 'COIL', label: 'Coil' },
   { value: 'RAW_ITEM', label: 'Raw' },
 ];
+
+export const QUOTATION_CATEGORY_OPTIONS = [
+  { key: 'PRODUCT', label: 'Product', slug: 'product' },
+  { key: 'SPARE_PART', label: 'Spare Part', slug: 'spare' },
+  { key: 'SERVICE', label: 'Service', slug: 'service' },
+];
+
+export const normalizeSingleQuotationCategory = (rawCategory = 'product') => {
+  const lower = String(rawCategory || 'product').trim().toLowerCase();
+  if (lower === 'spare' || lower === 'spare_part' || lower === 'spare part') return 'spare';
+  if (lower === 'service') return 'service';
+  return 'product';
+};
+
+export const normalizeBackendItemType = (it = {}, fallbackCategory = 'product') => {
+  const upper = String(it?.itemType || it?.lineType || it?.dimensions?.itemCategoryType || '').trim().toUpperCase();
+  if (upper === 'SERVICE') return 'SERVICE';
+  if (upper === 'SPARE_PART' || upper === 'SPARE') return 'SPARE_PART';
+  if (upper === 'PRODUCT') return 'PRODUCT';
+  if (it?.rawMaterial) return 'SPARE_PART';
+  const catLower = String(fallbackCategory || 'product').trim().toLowerCase();
+  if (catLower === 'service') return 'SERVICE';
+  if (catLower === 'spare' || catLower === 'spare_part') return 'SPARE_PART';
+  return 'PRODUCT';
+};
 
 export const DEFAULT_LINE_FILTERS = {
   search: '',
@@ -234,11 +262,18 @@ export const filterGroupRecords = ({ group, ahus = [], items = [], filters = {} 
   });
 };
 
-const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, initialRequirement = null }) => {
+const QuotationFormModal = ({
+  isOpen,
+  onClose,
+  onSuccess,
+  quotation = null,
+  initialRequirement = null,
+  initialParentQuotation = null,
+  initialCategory = null,
+}) => {
   const isEdit = Boolean(quotation && quotation._id);
 
   const [error, setError] = useState('');
-  const [pendingCategorySwitch, setPendingCategorySwitch] = useState(null);
 
   // RTK Query Master Data and Mutations
   const { data: requirementsData, isLoading: loadingReqs } = useGetRequirementsQuery(
@@ -340,6 +375,11 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   const filterMasterOptions = useMemo(() => filterOptionsData?.filterOptions || {}, [filterOptionsData]);
 
+  const rawMaterialCatalogItems = useMemo(
+    () => items.filter((it) => normalizeItemProductType(it) === 'RAW_ITEM'),
+    [items]
+  );
+
   const rawMaterialOptions = useMemo(() => {
     const rawItems = items.filter((it) => normalizeItemProductType(it) === 'RAW_ITEM');
     const mocSet = new Set();
@@ -373,11 +413,18 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
   const [customSubmitting, setCustomSubmitting] = useState(false);
   const submitting = creating || updating || customSubmitting;
 
-  // Initial Requirement Resolution
+  // Initial Requirement & Parent Product Quotation Resolution
   const initialReqObj = typeof initialRequirement === 'object' ? initialRequirement : null;
   const initialReqId = initialReqObj?._id || (typeof initialRequirement === 'string' ? initialRequirement : '');
-  const initialClientObj = typeof initialReqObj?.client === 'object' ? initialReqObj.client : null;
-  const initialClientId = initialClientObj?._id || initialReqObj?.client || '';
+  const initialParentObj = typeof initialParentQuotation === 'object' && initialParentQuotation !== null ? initialParentQuotation : null;
+  const initialParentId = initialParentObj?._id || (typeof initialParentQuotation === 'string' ? initialParentQuotation : '');
+  const initialResolvedCategory = normalizeSingleQuotationCategory(
+    initialCategory || (initialParentId ? 'spare' : (initialReqObj?.type === 'service' ? 'service' : 'product'))
+  );
+
+  const initialClientSource = initialParentObj?.client || initialReqObj?.client;
+  const initialClientObj = typeof initialClientSource === 'object' ? initialClientSource : null;
+  const initialClientId = initialClientObj?._id || (typeof initialClientSource === 'string' ? initialClientSource : '');
   const initialClientName = initialClientObj?.companyName || '';
   const initialClientCode = initialClientObj?.clientCode || '';
 
@@ -386,21 +433,22 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     client: initialClientId,
     clientName: initialClientName,
     clientCode: initialClientCode,
-    requirement: initialReqId,
-    quotationType: 'domestic',
-    quotationCategory: initialReqObj?.type === 'service' ? 'service' : 'product',
-    attentionPerson: initialReqObj?.client?.contactPerson || '',
-    salesPerson: initialReqObj?.salesPerson?._id || initialReqObj?.salesPerson || '',
+    requirement: initialParentId ? '' : initialReqId,
+    parentQuotation: initialParentId,
+    quotationType: initialParentObj?.quotationType || 'domestic',
+    quotationCategory: initialResolvedCategory,
+    attentionPerson: initialParentObj?.attentionPerson || initialClientObj?.contactPerson || '',
+    salesPerson: initialParentObj?.salesPerson?._id || initialParentObj?.salesPerson || initialReqObj?.salesPerson?._id || initialReqObj?.salesPerson || '',
     quotationDate: new Date().toISOString().split('T')[0],
     validTill: '',
     deadline: '',
     nextFollowUpDate: initialReqObj?.followUpDate ? new Date(initialReqObj.followUpDate).toISOString().split('T')[0] : '',
-    currency: 'INR',
+    currency: resolveQuotationCurrency(initialParentObj?.quotationType || 'domestic').code,
     pfAmount: 0,
     freightAmount: 0,
     discountRate: 0,
-    taxName: 'GST',
-    taxRate: 18,
+    taxName: isGstApplicableForQuotation(initialParentObj?.quotationType || 'domestic') ? 'GST' : '',
+    taxRate: isGstApplicableForQuotation(initialParentObj?.quotationType || 'domestic') ? 18 : 0,
     lastDomesticTaxName: 'GST',
     lastDomesticTaxRate: 18,
     paymentTerms: '',
@@ -414,13 +462,50 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     remarks: '',
   });
 
-  // Line Items List
+  const activeCategory = normalizeSingleQuotationCategory(formData.quotationCategory);
+
+  const { data: parentProductQuotationsData, isLoading: loadingParentQuotes } = (typeof useGetQuotationsQuery === 'function'
+    ? useGetQuotationsQuery(
+      { eligibleAsParent: 'true' },
+      { skip: !isOpen || activeCategory === 'product' }
+    )
+    : { data: { quotations: [] }, isLoading: false });
+
+  const parentQuotationOptions = useMemo(() => {
+    const list = Array.isArray(parentProductQuotationsData?.quotations)
+      ? parentProductQuotationsData.quotations
+      : [];
+    if (initialParentObj?._id && !list.some((p) => String(p._id) === String(initialParentObj._id))) {
+      return [initialParentObj, ...list];
+    }
+    return list;
+  }, [parentProductQuotationsData, initialParentObj]);
+
+  const selectedParentObj = useMemo(() => {
+    if (!formData.parentQuotation) return null;
+    return parentQuotationOptions.find((p) => String(p._id) === String(formData.parentQuotation))
+      || (quotationDetailData?.quotation?.parentQuotation?._id && String(quotationDetailData.quotation.parentQuotation._id) === String(formData.parentQuotation)
+        ? quotationDetailData.quotation.parentQuotation
+        : initialParentObj);
+  }, [formData.parentQuotation, parentQuotationOptions, quotationDetailData, initialParentObj]);
+
+  // Line Items List (Product lines)
   const [lineItems, setLineItems] = useState([
     createEmptyLineItem({
       uomId: '',
-      group: initialReqObj?.type === 'service' ? 'SERVICE' : 'FILTER',
-      category: initialReqObj?.type === 'service' ? 'service' : 'product',
+      group: 'FILTER',
+      category: 'product',
     }),
+  ]);
+
+  // Spare Part Line Items (Raw Material catalog sourced)
+  const [sparePartItems, setSparePartItems] = useState([createEmptySparePartLine()]);
+
+  // Service Line Items (Manual description & amount)
+  const [serviceItems, setServiceItems] = useState(() => [
+    initialReqObj?.type === 'service' && initialReqObj?.serviceDescription
+      ? { ...createEmptyServiceLine(), description: initialReqObj.serviceDescription }
+      : createEmptyServiceLine(),
   ]);
 
   // Maps a single Requirement item to Quotation line item structure
@@ -658,9 +743,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const clientName = reqClientObj?.companyName || '';
     const clientCode = reqClientObj?.clientCode || '';
     const salesPersonId = typeof selectedReq.salesPerson === 'object' ? selectedReq.salesPerson?._id : selectedReq.salesPerson;
-    const nextCatFromReq = String(selectedReq.type || '').toLowerCase() === 'service'
-      ? 'service'
-      : (formData.quotationCategory === 'spare' ? 'spare' : 'product');
+    const isReqService = String(selectedReq.type || '').toLowerCase() === 'service';
+    const nextCatFromReq = isReqService ? 'service' : 'product';
 
     setFormData((prev) => ({
       ...prev,
@@ -668,6 +752,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       clientName: clientName || prev.clientName,
       clientCode: clientCode || prev.clientCode,
       requirement: selectedReq._id || prev.requirement,
+      parentQuotation: '',
       quotationCategory: nextCatFromReq,
       salesPerson: salesPersonId || prev.salesPerson,
       attentionPerson: reqClientObj?.contactPerson || prev.attentionPerson,
@@ -679,8 +764,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       ? selectedReq.items
       : [selectedReq]; // Fallback to single top-level fields for legacy data
 
-    const mappedLineItems = reqItemsList.map((reqItem, idx) => mapReqItemToLineItem(reqItem, idx, selectedReq, allItems, allUoms));
-    setLineItems(mappedLineItems);
+    if (isReqService) {
+      const mappedServiceLines = reqItemsList.map((reqItem, idx) => ({
+        ...createEmptyServiceLine(),
+        requirementItemId: reqItem?._id || null,
+        description: reqItem?.description || selectedReq?.serviceDescription || `Service Line #${idx + 1}`,
+        unitPrice: Number(reqItem?.unitPrice || 0),
+        quantity: 1,
+      }));
+      setServiceItems(mappedServiceLines);
+    } else {
+      const mappedLineItems = reqItemsList.map((reqItem, idx) => mapReqItemToLineItem(reqItem, idx, selectedReq, allItems, allUoms));
+      setLineItems(mappedLineItems);
+    }
   };
 
   const linkedReq = useMemo(() => {
@@ -719,10 +815,50 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     if (isEdit && quotationDetailData?.quotation) {
       const q = quotationDetailData.quotation;
+      const defaultUomId = uoms[0]?._id || '';
       if (Array.isArray(quotationDetailData.items) && quotationDetailData.items.length > 0) {
-        const loadedLineItems = quotationDetailData.items.map((it) => {
-          const detectedGroup = detectLineGroup(it, items, q.quotationCategory || 'product');
-          return {
+        const productBucket = [];
+        const spareBucket = [];
+        const serviceBucket = [];
+
+        quotationDetailData.items.forEach((it) => {
+          const itemType = normalizeBackendItemType(it, q.quotationCategory || 'product');
+          if (itemType === 'SERVICE') {
+            serviceBucket.push({
+              _id: it._id,
+              itemType: 'SERVICE',
+              requirementItemId: it.requirementItemId || null,
+              description: it.description || '',
+              unitPrice: it.unitPrice ?? it.lineTotal ?? 0,
+              quantity: it.quantity || 1,
+              remarks: it.remarks || '',
+            });
+            return;
+          }
+          if (itemType === 'SPARE_PART') {
+            spareBucket.push({
+              _id: it._id,
+              itemType: 'SPARE_PART',
+              requirementItemId: it.requirementItemId || null,
+              rawMaterial: it.rawMaterial?._id || it.rawMaterial || it.item?._id || it.item || '',
+              itemName: it.itemName || it.item?.itemName || '',
+              partCode: it.partCode || it.item?.itemCode || '',
+              description: it.description || it.itemName || '',
+              quantity: it.quantity || 1,
+              uom: it.uom?._id || it.uom || defaultUomId,
+              uomCode: it.uomCode || it.uom?.uomCode || '',
+              uomName: it.uomName || it.uom?.uomName || '',
+              unitPrice: it.unitPrice || 0,
+              hsnCode: it.hsnCode || '',
+              moc: it.dimensions?.moc || it.item?.moc || '',
+              itemCategory: it.itemCategory?._id || it.itemCategory || '',
+              remarks: it.remarks || '',
+            });
+            return;
+          }
+
+          const detectedGroup = detectLineGroup(it, items, 'product');
+          productBucket.push({
             _id: it._id,
             requirementItemId: it.requirementItemId || null,
             item: it.item?._id || it.item || '',
@@ -732,7 +868,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             itemCategory: it.itemCategory?._id || it.itemCategory || '',
             description: it.description || '',
             quantity: it.quantity || 1,
-            uom: it.uom?._id || it.uom || '',
+            uom: it.uom?._id || it.uom || defaultUomId,
             unitPrice: it.unitPrice || 0,
             hsnCode: it.hsnCode || '',
             constructionType: it.constructionType || (detectedGroup === 'FILTER' ? 'FLANGE' : 'BOX'),
@@ -759,22 +895,42 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               material: 'SS304',
               sides: 'One side',
             },
-          };
+          });
         });
-        let mergedLineItems = [...loadedLineItems];
+
+        let mergedProductLines = [...productBucket];
         const reqObj = q.requirement;
         const linkedReqDoc = typeof reqObj === 'object' && reqObj?._id ? reqObj : requirements.find((r) => r._id === reqObj);
-        if (String(q.status || '').toLowerCase() === 'draft' && linkedReqDoc && Array.isArray(linkedReqDoc.items) && linkedReqDoc.items.length > loadedLineItems.length) {
-          const newReqItems = linkedReqDoc.items.slice(loadedLineItems.length);
+        if (String(q.status || '').toLowerCase() === 'draft' && linkedReqDoc && Array.isArray(linkedReqDoc.items) && linkedReqDoc.items.length > productBucket.length && String(linkedReqDoc.type || '').toLowerCase() !== 'service') {
+          const newReqItems = linkedReqDoc.items.slice(productBucket.length);
           const newlyMapped = newReqItems.map((reqItem, offsetIdx) =>
-            mapReqItemToLineItem(reqItem, loadedLineItems.length + offsetIdx, linkedReqDoc, items, uoms)
+            mapReqItemToLineItem(reqItem, productBucket.length + offsetIdx, linkedReqDoc, items, uoms)
           );
-          mergedLineItems = [...loadedLineItems, ...newlyMapped];
+          mergedProductLines = [...productBucket, ...newlyMapped];
         }
-        setLineItems(mergedLineItems);
 
-        const loadedSubtotal = loadedLineItems.reduce(
-          (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+        const resolvedEditCat = q.quotationCategory && ['product', 'spare', 'service'].includes(String(q.quotationCategory).toLowerCase())
+          ? String(q.quotationCategory).toLowerCase()
+          : (spareBucket.length > 0 ? 'spare' : (serviceBucket.length > 0 ? 'service' : 'product'));
+
+        setLineItems(
+          mergedProductLines.length > 0
+            ? mergedProductLines
+            : [createEmptyLineItem({ uomId: defaultUomId, group: 'FILTER', category: 'product' })]
+        );
+        setSparePartItems(
+          spareBucket.length > 0
+            ? spareBucket
+            : [createEmptySparePartLine({ uomId: defaultUomId })]
+        );
+        setServiceItems(
+          serviceBucket.length > 0
+            ? serviceBucket
+            : [createEmptyServiceLine()]
+        );
+
+        const loadedSubtotal = quotationDetailData.items.reduce(
+          (sum, it) => sum + (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0),
           0
         );
         const qDiscountAmount = q.discountAmount || 0;
@@ -788,8 +944,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           clientName: q.client?.companyName || '',
           clientCode: q.client?.clientCode || '',
           requirement: q.requirement?._id || q.requirement || '',
+          parentQuotation: q.parentQuotation?._id || q.parentQuotation || '',
           quotationType: q.quotationType || 'domestic',
-          quotationCategory: q.quotationCategory || 'product',
+          quotationCategory: resolvedEditCat,
           attentionPerson: q.attentionPerson || '',
           salesPerson: q.salesPerson?._id || q.salesPerson || '',
           quotationDate: q.quotationDate ? new Date(q.quotationDate).toISOString().split('T')[0] : '',
@@ -820,8 +977,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           clientName: q.client?.companyName || '',
           clientCode: q.client?.clientCode || '',
           requirement: q.requirement?._id || q.requirement || '',
+          parentQuotation: q.parentQuotation?._id || q.parentQuotation || '',
           quotationType: q.quotationType || 'domestic',
-          quotationCategory: q.quotationCategory || 'product',
+          quotationCategory: normalizeSingleQuotationCategory(q.quotationCategory || 'product'),
           attentionPerson: q.attentionPerson || '',
           salesPerson: q.salesPerson?._id || q.salesPerson || '',
           quotationDate: q.quotationDate ? new Date(q.quotationDate).toISOString().split('T')[0] : '',
@@ -851,7 +1009,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       // If creating a new quotation with a pre-selected requirement or initialRequirement
       const targetReqId = initialReqId || formData.requirement;
       const matchedReq = initialReqObj || requirements.find((r) => r._id === targetReqId);
-      if (matchedReq) {
+      if (matchedReq && !initialParentId && !initialCategory && (matchedReq._id || (Array.isArray(matchedReq.items) && matchedReq.items.length > 0))) {
         populateLineItemsFromRequirement(matchedReq, items, uoms);
       }
 
@@ -867,11 +1025,20 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   useEffect(() => {
     if (!isOpen || uoms.length === 0) return;
-    const fallbackUom = uoms[0]?._id || '';
+    const fallbackUomObj = uoms[0];
+    const fallbackUom = fallbackUomObj?._id || '';
     if (!fallbackUom) return;
     setLineItems((prev) => {
       if (!prev.some((ln) => !ln.uom)) return prev;
       return prev.map((ln) => (ln.uom ? ln : { ...ln, uom: fallbackUom }));
+    });
+    setSparePartItems((prev) => {
+      if (!prev.some((ln) => !ln.uom)) return prev;
+      return prev.map((ln) => (
+        ln.uom
+          ? ln
+          : { ...ln, uom: fallbackUom, uomCode: ln.uomCode || fallbackUomObj?.uomCode || '', uomName: ln.uomName || fallbackUomObj?.uomName || '' }
+      ));
     });
   }, [isOpen, uoms]);
 
@@ -940,12 +1107,20 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       }
     }
 
-    setError('');
+    const parentClientId = typeof selectedParentObj?.client === 'object' ? selectedParentObj?.client?._id : selectedParentObj?.client;
+    const mismatchParent = Boolean(formData.parentQuotation && parentClientId && String(parentClientId) !== String(clientId));
+
+    setError(
+      mismatchParent
+        ? 'Previous Parent Product Quotation belonged to a different customer and was deselected.'
+        : ''
+    );
     setFormData((prev) => ({
       ...prev,
       client: clientId,
       clientName: clientName,
       clientCode: clientCode,
+      ...(mismatchParent ? { parentQuotation: '' } : {}),
       attentionPerson: contactPerson || prev.attentionPerson,
     }));
   };
@@ -1086,78 +1261,56 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     }
   }, [isOpen, formData.client, formData.clientName, requirements, triggerGetClients]);
 
-  // Quotation Category Switching Confirmation Handler (prevents Product/Service mixing)
-  const isServiceQuotation = String(formData.quotationCategory || 'product').toLowerCase() === 'service';
+  const hasLinkedChildren = Boolean(
+    isEdit && Array.isArray(quotationDetailData?.relatedQuotations) && quotationDetailData.relatedQuotations.length > 0
+  );
+  const isServiceQuotation = activeCategory === 'service';
 
-  const applyCategorySwitch = (nextCategory, clearLines = false) => {
-    const normalizedNext = String(nextCategory || 'product').toLowerCase();
-    setFormData((prev) => ({ ...prev, quotationCategory: normalizedNext }));
-    setError('');
-    if (clearLines) {
-      const defaultUom = uoms[0]?._id || '';
-      const freshLine = createEmptyLineItem({
-        uomId: defaultUom,
-        group: normalizedNext === 'service' ? 'SERVICE' : 'FILTER',
-        category: normalizedNext,
-      });
-      if (normalizedNext === 'service' && selectedRequirementObj?.type === 'service' && selectedRequirementObj?.serviceDescription) {
-        freshLine.description = selectedRequirementObj.serviceDescription;
-      }
-      setLineItems([freshLine]);
-    } else if (normalizedNext === 'service') {
-      setLineItems((prev) => prev.map((ln) => ({
-        ...ln,
-        item: '',
-        ahuId: '',
-        coilDetailId: '',
-        itemGroup: 'SERVICE',
-        constructionType: 'BOX',
-        dimensions: { itemGroupType: 'SERVICE' },
-        guard: { hasGuard: false, material: 'SS304', sides: 'One side' },
-        drawing: null,
-        drawingSnapshot: null,
-        filterGrade: null,
-        filterGradeName: '',
-        filterGradeVariant: '',
-      })));
-    } else {
-      setLineItems((prev) => prev.map((ln) => {
-        const nextGrp = ln.itemGroup === 'SERVICE' ? 'FILTER' : (ln.itemGroup || 'FILTER');
-        return {
-          ...ln,
-          itemGroup: nextGrp,
-          dimensions: { ...(ln.dimensions || {}), itemGroupType: nextGrp },
-        };
-      }));
-    }
-  };
-
-  const handleQuotationCategoryChange = (nextCategory) => {
-    const prevCategory = String(formData.quotationCategory || 'product').toLowerCase();
-    const targetCategory = String(nextCategory || 'product').toLowerCase();
-    if (prevCategory === targetCategory) return;
-
-    const isAcrossProductAndService =
-      (prevCategory === 'service' && targetCategory !== 'service') ||
-      (prevCategory !== 'service' && targetCategory === 'service');
-
-    const hasPopulatedLines = lineItems.length > 1 || lineItems.some((ln) => Boolean(
-      ln.item ||
-      ln.ahuId ||
-      ln.dimensions?.ahuId ||
-      ln.coilDetailId ||
-      String(ln.description || '').trim() ||
-      String(ln.remarks || '').trim() ||
-      String(ln.hsnCode || '').trim() ||
-      Number(ln.unitPrice) > 0
-    ));
-
-    if (isAcrossProductAndService && hasPopulatedLines) {
-      setPendingCategorySwitch(targetCategory);
+  // Non-destructive category switcher (Product | Spare Part | Service)
+  const handleCategorySelect = (nextCategorySlug) => {
+    const normalized = normalizeSingleQuotationCategory(nextCategorySlug);
+    if (normalized === activeCategory) return;
+    if (hasLinkedChildren) {
+      setError('Cannot change category of a Parent Product Quotation that has linked child quotations.');
       return;
     }
+    setError('');
+    setFormData((prev) => ({
+      ...prev,
+      quotationCategory: normalized,
+      ...(normalized === 'product' ? { parentQuotation: '' } : {}),
+    }));
+  };
 
-    applyCategorySwitch(targetCategory, isAcrossProductAndService);
+  // Optional Parent Product Quotation selector handler (populates customer & context without copying parent items)
+  const handleParentQuotationChange = (nextParentId) => {
+    if (!nextParentId) {
+      setError('');
+      setFormData((prev) => ({ ...prev, parentQuotation: '' }));
+      return;
+    }
+    const parentDoc = parentQuotationOptions.find((p) => String(p._id) === String(nextParentId));
+    if (!parentDoc) {
+      setFormData((prev) => ({ ...prev, parentQuotation: nextParentId }));
+      return;
+    }
+    const pClientObj = typeof parentDoc.client === 'object' && parentDoc.client !== null ? parentDoc.client : null;
+    const pClientId = pClientObj?._id || (typeof parentDoc.client === 'string' ? parentDoc.client : '');
+    const pClientName = pClientObj?.companyName || '';
+    const pClientCode = pClientObj?.clientCode || '';
+    const pSalesPerson = typeof parentDoc.salesPerson === 'object' ? parentDoc.salesPerson?._id : parentDoc.salesPerson;
+
+    setError('');
+    setFormData((prev) => ({
+      ...prev,
+      parentQuotation: parentDoc._id,
+      requirement: '',
+      client: pClientId || prev.client,
+      clientName: pClientName || prev.clientName,
+      clientCode: pClientCode || prev.clientCode,
+      attentionPerson: parentDoc.attentionPerson || pClientObj?.contactPerson || prev.attentionPerson,
+      salesPerson: pSalesPerson || prev.salesPerson,
+    }));
   };
 
   // Builds auto-populated fields from an AHU Master record (plus optional detail response)
@@ -1797,13 +1950,13 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     setLineItems((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Dynamic Commercial Totals Calculation
+  // Dynamic Commercial Totals Calculation (for active independent category)
   const totals = React.useMemo(() => {
-    const subtotal = lineItems.reduce((sum, item) => {
-      const q = Number(item.quantity) || 0;
-      const p = Number(item.unitPrice) || 0;
-      return sum + q * p;
-    }, 0);
+    const subtotal = activeCategory === 'spare'
+      ? sparePartItems.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0)
+      : activeCategory === 'service'
+        ? serviceItems.reduce((sum, item) => sum + (Number(item.quantity) || 1) * (Number(item.unitPrice) || 0), 0)
+        : lineItems.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
 
     const dRate = Number(formData.discountRate) || 0;
     const discountRate = Math.min(100, Math.max(0, dRate));
@@ -1818,8 +1971,15 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const taxAmount = gstApplicable && tRate > 0 ? roundToTwoDecimals((taxableAmount * tRate) / 100) : 0;
     const grandTotal = roundToTwoDecimals(Math.max(0, taxableAmount + taxAmount));
 
-    return { subtotal: roundToTwoDecimals(subtotal), discountRate, discountAmount, taxableAmount, taxAmount, grandTotal };
-  }, [lineItems, formData.pfAmount, formData.freightAmount, formData.discountRate, formData.taxRate, formData.quotationType]);
+    return {
+      subtotal: roundToTwoDecimals(subtotal),
+      discountRate,
+      discountAmount,
+      taxableAmount,
+      taxAmount,
+      grandTotal,
+    };
+  }, [activeCategory, lineItems, sparePartItems, serviceItems, formData.pfAmount, formData.freightAmount, formData.discountRate, formData.taxRate, formData.quotationType]);
 
   // Form Submit Handler
   const handleSubmit = async (e) => {
@@ -1831,112 +1991,180 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       setError('Please select a Party / Client');
       return;
     }
-    if (!formData.requirement) {
-      setError('Please select a Requirement reference');
-      return;
-    }
-    if (!isEdit && isRequirementAlreadyQuoted) {
+    if (!isEdit && activeCategory === 'product' && formData.requirement && isRequirementAlreadyQuoted) {
       setError("A quotation has already been generated for this enquiry. Please use the Amend Quotation option to make changes.");
       return;
     }
 
-    if (lineItems.length === 0) {
-      setError('At least 1 line item is required');
-      return;
-    }
-
-    for (let i = 0; i < lineItems.length; i++) {
-      const it = lineItems[i];
-      if (!it.uom) {
-        setError(`Line item #${i + 1}: UOM is required`);
+    if (activeCategory === 'product') {
+      if (lineItems.length === 0) {
+        setError('At least 1 Product line item is required');
         return;
       }
-      if (!it.description.trim()) {
-        setError(`Line item #${i + 1}: Description is required`);
+      for (let i = 0; i < lineItems.length; i++) {
+        const it = lineItems[i];
+        if (!it.uom) {
+          setError(`Product line #${i + 1}: UOM is required`);
+          return;
+        }
+        if (!String(it.description || '').trim()) {
+          setError(`Product line #${i + 1}: Description is required`);
+          return;
+        }
+        if (Number(it.quantity) <= 0) {
+          setError(`Product line #${i + 1}: Quantity must be greater than 0`);
+          return;
+        }
+        if (Number(it.unitPrice) < 0) {
+          setError(`Product line #${i + 1}: Unit price cannot be negative`);
+          return;
+        }
+      }
+    } else if (activeCategory === 'spare') {
+      if (sparePartItems.length === 0) {
+        setError('At least 1 Spare Part item is required');
         return;
       }
-      if (Number(it.quantity) <= 0) {
-        setError(`Line item #${i + 1}: Quantity must be greater than 0`);
+      for (let i = 0; i < sparePartItems.length; i++) {
+        const sp = sparePartItems[i];
+        if (!sp.rawMaterial && !String(sp.itemName || sp.description || '').trim()) {
+          setError(`Spare Part #${i + 1}: Please select a Raw Material item`);
+          return;
+        }
+        if (!String(sp.description || sp.itemName || '').trim()) {
+          setError(`Spare Part #${i + 1}: Description is required`);
+          return;
+        }
+        if (Number(sp.quantity) <= 0) {
+          setError(`Spare Part #${i + 1}: Quantity must be greater than 0`);
+          return;
+        }
+        if (Number(sp.unitPrice) < 0) {
+          setError(`Spare Part #${i + 1}: Unit price cannot be negative`);
+          return;
+        }
+      }
+    } else if (activeCategory === 'service') {
+      if (serviceItems.length === 0) {
+        setError('At least 1 Service item is required');
         return;
       }
-      if (Number(it.unitPrice) < 0) {
-        setError(`Line item #${i + 1}: Unit price cannot be negative`);
-        return;
-      }
-      if (isServiceQuotation && (it.item || it.ahuId || it.dimensions?.ahuId || ['AHU', 'FILTER', 'COIL', 'RAW_ITEM'].includes(it.itemGroup))) {
-        setError(`Line item #${i + 1}: Product and Service quotation lines cannot be mixed.`);
-        return;
-      }
-      if (!isServiceQuotation && it.itemGroup === 'SERVICE') {
-        setError(`Line item #${i + 1}: Product and Service quotation lines cannot be mixed.`);
-        return;
+      for (let i = 0; i < serviceItems.length; i++) {
+        const sv = serviceItems[i];
+        if (!String(sv.description || '').trim()) {
+          setError(`Service #${i + 1}: Service description is required`);
+          return;
+        }
+        if (Number(sv.unitPrice) < 0 || Number.isNaN(Number(sv.unitPrice))) {
+          setError(`Service #${i + 1}: Amount must be a valid non-negative number`);
+          return;
+        }
       }
     }
 
     setCustomSubmitting(true);
     try {
-      const lineItemsPayload = lineItems.map((item) => {
-        const groupType = isServiceQuotation ? 'SERVICE' : (item.itemGroup || 'FILTER');
-        const isFilterLine = groupType === 'FILTER';
-        const isAhuLine = groupType === 'AHU';
-        const rawAhuCmh = item.dimensions?.ahuCmh;
-        const normalizedAhuCmh = (rawAhuCmh !== undefined && rawAhuCmh !== null && rawAhuCmh !== '')
-          ? Number(String(rawAhuCmh).replace(/,/g, ''))
-          : undefined;
-
-        return {
-          _id: item._id || undefined,
-          requirementItemId: item.requirementItemId || null,
-          itemGroupType: groupType,
-          lineType: groupType === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
-          item: isServiceQuotation ? null : (item.item || null),
-          itemCategory: isServiceQuotation ? null : (item.itemCategory || null),
-          description: item.description,
-          quantity: Number(item.quantity),
-          uom: item.uom,
-          unitPrice: Number(item.unitPrice),
-          hsnCode: item.hsnCode,
-          constructionType: isFilterLine ? (item.constructionType || 'FLANGE') : 'BOX',
-          holeCount: isFilterLine ? (item.holeCount || null) : null,
-          flangeHoleConfig: isFilterLine ? (item.flangeHoleConfig || null) : null,
-          flangeDesign: isFilterLine ? (item.flangeDesign || null) : null,
-          flangeDesignSnapshot: isFilterLine ? (item.flangeDesignSnapshot || null) : null,
-          filterGrade: isFilterLine ? (item.filterGrade || null) : null,
-          filterGradeVariant: isFilterLine ? (item.filterGradeVariant || '') : '',
-          drawing: isFilterLine ? (item.drawing || null) : null,
-          drawingSnapshot: isFilterLine ? (item.drawingSnapshot || null) : null,
+      const lineItemsPayload = activeCategory === 'spare'
+        ? sparePartItems.map((sp) => ({
+          _id: sp._id || undefined,
+          itemType: 'SPARE_PART',
+          lineType: 'SPARE_PART',
+          requirementItemId: sp.requirementItemId || null,
+          rawMaterial: sp.rawMaterial || null,
+          item: sp.rawMaterial || null,
+          itemName: sp.itemName || sp.description || '',
+          partCode: sp.partCode || '',
+          description: String(sp.description || sp.itemName || '').trim(),
+          quantity: Number(sp.quantity) || 1,
+          uom: sp.uom || uoms[0]?._id || null,
+          uomCode: sp.uomCode || '',
+          uomName: sp.uomName || '',
+          unitPrice: Number(sp.unitPrice) || 0,
+          hsnCode: sp.hsnCode || '',
+          itemCategory: sp.itemCategory || null,
           dimensions: {
-            ...(item.dimensions || {}),
-            itemGroupType: groupType,
-            ...(isAhuLine ? {
-              ahuId: item.ahuId || item.dimensions?.ahuId || '',
-              ahuType: item.dimensions?.ahuType || '',
-              ahuConstructionType: item.dimensions?.ahuConstructionType || '',
-              ...(normalizedAhuCmh !== undefined && Number.isFinite(normalizedAhuCmh) ? { ahuCmh: normalizedAhuCmh } : {}),
-            } : {}),
-            guard: isFilterLine && item.guard && item.guard.hasGuard ? {
-              hasGuard: true,
-              material: item.guard.material || 'SS304',
-              sides: item.guard.sides || 'One side',
-            } : undefined,
+            itemGroupType: 'RAW_ITEM',
+            itemCategoryType: 'SPARE_PART',
+            moc: sp.moc || '',
           },
-          guard: isFilterLine && item.guard && item.guard.hasGuard ? {
-            hasGuard: true,
-            material: item.guard.material || 'SS304',
-            sides: item.guard.sides || 'One side',
-          } : { hasGuard: false, material: null, sides: null },
-          specifications: item.specifications || [],
-          remarks: item.remarks || '',
-        };
-      });
+          remarks: sp.remarks || '',
+        }))
+        : activeCategory === 'service'
+          ? serviceItems.map((sv) => ({
+            _id: sv._id || undefined,
+            itemType: 'SERVICE',
+            lineType: 'SERVICE',
+            itemGroupType: 'SERVICE',
+            requirementItemId: sv.requirementItemId || null,
+            description: String(sv.description || '').trim(),
+            quantity: Number(sv.quantity) || 1,
+            unitPrice: Number(sv.unitPrice) || 0,
+            remarks: sv.remarks || '',
+          }))
+          : lineItems.map((item) => {
+            const groupType = item.itemGroup && item.itemGroup !== 'SERVICE' ? item.itemGroup : 'FILTER';
+            const isFilterLine = groupType === 'FILTER';
+            const isAhuLine = groupType === 'AHU';
+            const rawAhuCmh = item.dimensions?.ahuCmh;
+            const normalizedAhuCmh = (rawAhuCmh !== undefined && rawAhuCmh !== null && rawAhuCmh !== '')
+              ? Number(String(rawAhuCmh).replace(/,/g, ''))
+              : undefined;
+
+            return {
+              _id: item._id || undefined,
+              itemType: 'PRODUCT',
+              requirementItemId: item.requirementItemId || null,
+              itemGroupType: groupType,
+              lineType: 'PRODUCT',
+              item: item.item || null,
+              itemCategory: item.itemCategory || null,
+              description: item.description,
+              quantity: Number(item.quantity),
+              uom: item.uom,
+              unitPrice: Number(item.unitPrice),
+              hsnCode: item.hsnCode,
+              constructionType: isFilterLine ? (item.constructionType || 'FLANGE') : 'BOX',
+              holeCount: isFilterLine ? (item.holeCount || null) : null,
+              flangeHoleConfig: isFilterLine ? (item.flangeHoleConfig || null) : null,
+              flangeDesign: isFilterLine ? (item.flangeDesign || null) : null,
+              flangeDesignSnapshot: isFilterLine ? (item.flangeDesignSnapshot || null) : null,
+              filterGrade: isFilterLine ? (item.filterGrade || null) : null,
+              filterGradeVariant: isFilterLine ? (item.filterGradeVariant || '') : '',
+              drawing: isFilterLine ? (item.drawing || null) : null,
+              drawingSnapshot: isFilterLine ? (item.drawingSnapshot || null) : null,
+              dimensions: {
+                ...(item.dimensions || {}),
+                itemGroupType: groupType,
+                ...(isAhuLine ? {
+                  ahuId: item.ahuId || item.dimensions?.ahuId || '',
+                  ahuType: item.dimensions?.ahuType || '',
+                  ahuConstructionType: item.dimensions?.ahuConstructionType || '',
+                  ...(normalizedAhuCmh !== undefined && Number.isFinite(normalizedAhuCmh) ? { ahuCmh: normalizedAhuCmh } : {}),
+                } : {}),
+                guard: isFilterLine && item.guard && item.guard.hasGuard ? {
+                  hasGuard: true,
+                  material: item.guard.material || 'SS304',
+                  sides: item.guard.sides || 'One side',
+                } : undefined,
+              },
+              guard: isFilterLine && item.guard && item.guard.hasGuard ? {
+                hasGuard: true,
+                material: item.guard.material || 'SS304',
+                sides: item.guard.sides || 'One side',
+              } : { hasGuard: false, material: null, sides: null },
+              specifications: item.specifications || [],
+              remarks: item.remarks || '',
+            };
+          });
 
       const isExportPayload = String(formData.quotationType || '').trim().toLowerCase() === 'export';
       const gstApplicablePayload = isGstApplicableForQuotation(formData.quotationType);
       const headerPayload = {
         client: formData.client,
-        requirement: formData.requirement,
+        requirement: activeCategory === 'product' ? (formData.requirement || null) : null,
+        parentQuotation: activeCategory === 'product' ? null : (formData.parentQuotation || null),
         quotationType: formData.quotationType,
-        quotationCategory: formData.quotationCategory,
+        quotationCategory: activeCategory,
         attentionPerson: formData.attentionPerson,
         salesPerson: formData.salesPerson || null,
         quotationDate: formData.quotationDate,
@@ -2027,28 +2255,71 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 />
               </div>
 
-              <div>
-                <label className="form-label">Requirement Reference *</label>
-                <Select
-                  value={formData.requirement}
-                  onChange={(e) => handleRequirementChange(e.target.value)}
-                  required
-                >
-                  <option value="">
-                    {availableRequirements.length > 0 ? 'Select Requirement Reference' : 'No Enquiries Available'}
-                  </option>
-                  {availableRequirements.map((r) => {
-                    const clientName = typeof r.client === 'object' ? r.client?.companyName : '';
-                    const alreadyQuoted = !isEdit && Boolean(r.linkedQuotation);
-                    return (
-                      <option key={r._id} value={r._id} disabled={alreadyQuoted}>
-                        {r.requirementNo}{clientName ? ` — ${clientName}` : ''} ({r.type === 'product' ? 'Product' : 'Service'})
-                        {alreadyQuoted ? ` — [Quotation ${r.linkedQuotation.quotationNo} Already Generated]` : ''}
-                      </option>
-                    );
-                  })}
-                </Select>
-              </div>
+              {activeCategory === 'product' ? (
+                <div>
+                  <label className="form-label">Requirement Reference (Optional)</label>
+                  <Select
+                    value={formData.requirement}
+                    onChange={(e) => handleRequirementChange(e.target.value)}
+                  >
+                    <option value="">
+                      {availableRequirements.length > 0 ? 'Optional — Link Customer Requirement / Enquiry' : 'No Enquiries Available'}
+                    </option>
+                    {availableRequirements.map((r) => {
+                      const clientName = typeof r.client === 'object' ? r.client?.companyName : '';
+                      const alreadyQuoted = !isEdit && Boolean(r.linkedQuotation);
+                      return (
+                        <option key={r._id} value={r._id} disabled={alreadyQuoted}>
+                          {r.requirementNo}{clientName ? ` — ${clientName}` : ''} ({r.type === 'product' ? 'Product' : 'Service'})
+                          {alreadyQuoted ? ` — [Quotation ${r.linkedQuotation.quotationNo} Already Generated]` : ''}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="form-label mb-0">Parent Product Quotation (Optional)</label>
+                    {formData.parentQuotation && !initialParentId && (
+                      <button
+                        type="button"
+                        onClick={() => handleParentQuotationChange('')}
+                        className="text-[11px] font-medium text-indigo-700 hover:underline"
+                      >
+                        Detach Parent (Standalone)
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={formData.parentQuotation}
+                    onChange={(e) => handleParentQuotationChange(e.target.value)}
+                    disabled={Boolean(initialParentId) || loadingParentQuotes}
+                    aria-label="Parent Product Quotation"
+                  >
+                    <option value="">
+                      None — Create Independent Standalone {activeCategory === 'spare' ? 'Spare Part' : 'Service'} Quotation
+                    </option>
+                    {parentQuotationOptions.map((pq) => {
+                      const pClient = typeof pq.client === 'object' ? pq.client?.companyName : '';
+                      return (
+                        <option key={pq._id} value={pq._id}>
+                          {pq.quotationNo}{pClient ? ` — ${pClient}` : ''}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+              )}
+
+              {activeCategory !== 'product' && selectedParentObj && (
+                <div className="md:col-span-2 bg-indigo-50/70 border border-indigo-200 rounded-lg px-3 py-2 flex items-center text-xs">
+                  <span className="font-medium text-indigo-950">
+                    Parent Quotation:{' '}
+                    <span className="font-mono font-semibold text-indigo-700">{selectedParentObj.quotationNo}</span>
+                  </span>
+                </div>
+              )}
 
               <div>
                 <label className="form-label">Quotation Type</label>
@@ -2091,16 +2362,50 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 </Select>
               </div>
 
-              <div>
-                <label className="form-label">Quotation Category</label>
-                <Select
-                  value={formData.quotationCategory}
-                  onChange={(e) => handleQuotationCategoryChange(e.target.value)}
-                >
-                  <option value="product">Product</option>
-                  <option value="service">Service</option>
-                  <option value="spare">Spare</option>
-                </Select>
+              <div className="md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="form-label mb-0">Quotation Category *</label>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    {activeCategory === 'spare'
+                      ? (formData.parentQuotation ? 'Child Spare Part Quotation' : 'Standalone Spare Part Quotation')
+                      : activeCategory === 'service'
+                        ? (formData.parentQuotation ? 'Child Service Quotation' : 'Standalone Service Quotation')
+                        : 'Product Quotation'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Quotation Category">
+                  {QUOTATION_CATEGORY_OPTIONS.map((cat) => {
+                    const isSelected = activeCategory === cat.slug;
+                    const IconComp = cat.key === 'SPARE_PART' ? Wrench : cat.key === 'SERVICE' ? Briefcase : Package;
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={hasLinkedChildren && !isSelected}
+                        onClick={() => handleCategorySelect(cat.slug)}
+                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-all ${isSelected
+                          ? 'border-indigo-500 bg-indigo-50/70 text-indigo-950 shadow-2xs ring-1 ring-indigo-300'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50'
+                          }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <IconComp size={15} className={isSelected ? 'text-indigo-600' : 'text-slate-400'} />
+                          <span className="text-xs font-semibold">{cat.label}</span>
+                        </div>
+                        <span
+                          className={`w-4 h-4 rounded-full flex items-center justify-center border ${isSelected
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'bg-white border-slate-300 text-transparent'
+                            }`}
+                        >
+                          •
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
@@ -2171,13 +2476,14 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             </div>
           </div>
 
-          {/* Section 2: Quotation Line Items (Manual Unit Rate Entry) */}
+          {/* Section 2A: Product Quotation Items */}
+          {activeCategory === 'product' && (
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
               <div className="flex items-center space-x-2">
                 <Package size={16} className="text-indigo-600" />
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider m-0">
-                  2. Quotation Line Items (Manual Rate Entry)
+                  Product Quotation Items (Manual Rate Entry)
                 </h4>
               </div>
               <div className="flex items-center gap-2">
@@ -3003,6 +3309,29 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               })}
             </div>
           </div>
+          )}
+
+          {/* Section 2B: Spare Part Quotation Items */}
+          {activeCategory === 'spare' && (
+            <SparePartQuotationSection
+              rawMaterials={rawMaterialCatalogItems}
+              sparePartItems={sparePartItems}
+              setSparePartItems={setSparePartItems}
+              uoms={uoms}
+              currencySymbol={currencySymbol}
+              sanitizeNumberInput={sanitizeNumberInput}
+            />
+          )}
+
+          {/* Section 2C: Service Quotation Items */}
+          {activeCategory === 'service' && (
+            <ServiceQuotationSection
+              serviceItems={serviceItems}
+              setServiceItems={setServiceItems}
+              currencySymbol={currencySymbol}
+              sanitizeNumberInput={sanitizeNumberInput}
+            />
+          )}
 
           {/* Section 3: Commercial Adjustments & Tax Calculations */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4">
@@ -3265,21 +3594,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           </div>
         </form>
       )}
-      <ConfirmDialog
-        isOpen={Boolean(pendingCategorySwitch)}
-        onClose={() => setPendingCategorySwitch(null)}
-        onConfirm={() => {
-          if (pendingCategorySwitch) {
-            applyCategorySwitch(pendingCategorySwitch, true);
-          }
-          setPendingCategorySwitch(null);
-        }}
-        title="Switch Quotation Type?"
-        message="Product and Service quotation types cannot be mixed in the same quotation. Switching will clear the existing line items so you can continue under the selected quotation type."
-        confirmLabel="Clear Lines & Switch"
-        cancelLabel="Keep Existing Lines"
-        variant="warning"
-      />
     </Modal>
   );
 };
