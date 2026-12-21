@@ -80,6 +80,20 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiProxyTarget,
           changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err, _req, res) => {
+              if (res && !res.headersSent) {
+                res.writeHead(503, { 'Content-Type': 'application/json' });
+                res.end(
+                  JSON.stringify({
+                    success: false,
+                    message: 'Backend server is starting or unreachable. Please wait a moment and try again.',
+                    code: err?.code || 'ECONNREFUSED',
+                  })
+                );
+              }
+            });
+          },
         },
       },
     },

@@ -72,7 +72,12 @@ export const AuthProvider = ({ children }) => {
         return { success: false, message: msg };
       }
     } catch (err) {
-      const msg = err.response?.data?.message || 'Login failed. Please check your credentials.';
+      const isServerUnavailable = !err.response || err.response.status >= 500;
+      const msg =
+        err.response?.data?.message ||
+        (isServerUnavailable
+          ? 'Unable to reach server or backend is still starting. Please wait a moment and try again.'
+          : 'Login failed. Please check your credentials.');
       dispatch(setAuthError(msg));
       return { success: false, message: msg };
     }
