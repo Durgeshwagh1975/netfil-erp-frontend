@@ -357,12 +357,34 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(textContent(allowedComp).includes("OK"), true);
   });
 
-  test("AhuFormModal validates Double Skin / Single Skin specs, numeric bounds, and handles duplicate 409 conflicts", async () => {
+  test("AhuFormModal two-step create validates Step 1 before Step 2, preserves data on Back, handles 409 conflicts, and keeps Edit mode single-step", async () => {
     const hooks = createHooks();
     const createdPayloads = [];
     let shouldFailDuplicate = false;
 
     const ahuConstants = await import("../../src/pages/ahu/ahuConstants.js");
+    const modalMock = ({ isOpen, children, footer, title }) =>
+      isOpen ? hooks.React.createElement("div", { "data-modal-title": title }, children, footer) : null;
+    const buttonMock = ({ children, onClick, ...p }) =>
+      hooks.React.createElement("button", { onClick, ...p }, children);
+    const alertMock = ({ message }) =>
+      hooks.React.createElement("div", { "data-alert": "true" }, message);
+
+    const AhuConfigurationModal = await compileJsx(
+      "src/pages/ahu/components/AhuConfigurationModal.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../components/ui/Modal") return modalMock;
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "./AhuCoilSection") {
+          return () => hooks.React.createElement("div", { "data-testid": "mock-draft-coil-section" }, "CoilSectionDraft");
+        }
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
+      }
+    );
+
     const AhuFormModal = await compileJsx("src/pages/ahu/AhuFormModal.jsx", (id) => {
       if (id === "react") return { ...hooks.React, default: hooks.React };
       if (id === "../../features/ahu/ahuApi") {
@@ -390,10 +412,12 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
           ],
           useUpdateAhuMutation: () => [() => ({ unwrap: async () => ({ ahu: {} }) })],
           useGetAhuComponentsQuery: () => ({
+            isLoading: false,
             data: {
               components: [
                 { _id: "comp-motor", componentCode: "MOTOR", componentName: "Motor", isActive: true },
                 { _id: "comp-mag", componentCode: "MAGNEHELIC", componentName: "Magnehelic", isActive: true },
+                { _id: "comp-blower", componentCode: "BLOWER", componentName: "Blower", isActive: true },
               ],
             },
           }),
@@ -420,17 +444,9 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       if (id === "../../context/AuthContext") {
         return { useAuth: () => ({ hasPermission: () => true }) };
       }
-      if (id === "../../components/ui/Modal") {
-        return ({ isOpen, children, footer }) =>
-          isOpen ? hooks.React.createElement("div", {}, children, footer) : null;
-      }
-      if (id === "../../components/ui/Button") {
-        return ({ children, onClick, ...p }) =>
-          hooks.React.createElement("button", { onClick, ...p }, children);
-      }
-      if (id === "../../components/ui/Alert") {
-        return ({ message }) => hooks.React.createElement("div", { "data-alert": "true" }, message);
-      }
+      if (id === "../../components/ui/Modal") return modalMock;
+      if (id === "../../components/ui/Button") return buttonMock;
+      if (id === "../../components/ui/Alert") return alertMock;
       if (id === "../../components/ui/FormField") {
         return {
           FormField: ({ label, children }) => hooks.React.createElement("div", { "data-field": label }, children),
@@ -440,23 +456,32 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         };
       }
       if (id === "./ahuConstants") return ahuConstants;
-      if (id === "./components/AhuCoilSection") return () => null;
+      if (id === "./components/AhuCoilSection") {
+        return ({ mode }) => hooks.React.createElement("div", { "data-coil-mode": mode }, `CoilSection:${mode}`);
+      }
+      if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuFormModal import: ${id}`);
     });
 
-    const render = () => {
+    const render = (extraProps = {}) => {
       hooks.reset();
-      return AhuFormModal({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
+      return AhuFormModal({ isOpen: true, onClose: () => { }, onSuccess: () => { }, ...extraProps });
     };
 
     let tree = render();
+    // Ensure Step 1 shows Next/Cancel only and hides Components & Coils
+    assert.equal(collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next").length, 1);
+    assert.equal(collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU").length, 0);
+    assert.equal(textContent(tree).includes("Magnehelic"), false);
+    assert.equal(collectNodes(tree, (n) => n.props?.["data-testid"] === "mock-draft-coil-section").length, 0);
+
     // Ensure inactive UOM is excluded from options in create mode
     const options = collectNodes(tree, (n) => n.type === "option");
     const inactiveOpt = options.find((o) => o.props.value === "uom-old");
     assert.equal(inactiveOpt, undefined);
 
-    // Fill name, UOM, negative CFM -> rejected on submit
+    // Fill name, UOM, negative CFM -> rejected on Next and stays on Step 1
     const nameInput = collectNodes(tree, (n) => n.type === "input" && n.props.name === "name")[0];
     nameInput.props.onChange({ target: { name: "name", value: "Cleanroom AHU-1" } });
     tree = render();
@@ -469,24 +494,50 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     cfmInput.props.onChange({ target: { name: "cfm", value: "-50" } });
     tree = render();
 
-    const createBtn = collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0];
-    await createBtn.props.onClick({ preventDefault() { } });
+    await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() { },
+    });
     tree = render();
     assert.equal(textContent(tree).includes("CFM cannot be negative"), true);
+    assert.equal(collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next").length, 1);
+    assert.equal(createdPayloads.length, 0);
 
-    // Fix CFM and submit Double Skin with preset outer/inner specs
+    // Fix CFM and advance to Step 2 via Next (no AHU created yet)
     collectNodes(tree, (n) => n.type === "input" && n.props.name === "cfm")[0].props.onChange({
       target: { name: "cfm", value: "10000" },
     });
     tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() { },
+    });
+    tree = render();
+    assert.equal(createdPayloads.length, 0);
+    assert.equal(collectNodes(tree, (n) => n.props?.["data-testid"] === "ahu-step2-components-section").length, 1);
+    assert.equal(collectNodes(tree, (n) => n.props?.["data-testid"] === "ahu-step2-coils-section").length, 1);
+    assert.equal(collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Back").length, 1);
+    assert.equal(collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU").length, 1);
 
-    // Test 409 duplicate handling
+    // Select a component in Step 2, click Back, verify Step 1 preserves inputs, then Next keeps component selected
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Blower")[0].props.onClick();
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Back")[0].props.onClick();
+    tree = render();
+    assert.equal(collectNodes(tree, (n) => n.type === "input" && n.props.name === "name")[0].props.value, "Cleanroom AHU-1");
+    assert.equal(collectNodes(tree, (n) => n.type === "input" && n.props.name === "cfm")[0].props.value, "10000");
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() { },
+    });
+    tree = render();
+    assert.equal(collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Blower")[0].props["aria-pressed"], true);
+
+    // Test 409 duplicate handling in Step 2 without losing state
     shouldFailDuplicate = true;
     await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
       preventDefault() { },
     });
     tree = render();
     assert.equal(textContent(tree).includes("already exists"), true);
+    assert.equal(createdPayloads.length, 0);
 
     // Successful create Double Skin
     shouldFailDuplicate = false;
@@ -499,10 +550,18 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(createdPayloads[0].outerSkinSpecification.material, "GI PP");
     assert.equal(createdPayloads[0].innerSkinSpecification.material, "SS 304");
     assert.equal(createdPayloads[0].singleSkinSpecification, null);
+    assert.deepEqual(Array.from(createdPayloads[0].componentIds), ["comp-blower"]);
 
-    // Switch to Single Skin and verify singleSkinSpecification payload (outer/inner null)
+    // Return via Back, switch to Single Skin, advance via Next and submit
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Back")[0].props.onClick();
+    tree = render();
     collectNodes(tree, (n) => n.type === "select" && n.props.name === "constructionType")[0].props.onChange({
       target: { name: "constructionType", value: "SINGLE_SKIN" },
+    });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() { },
     });
     tree = render();
     await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
@@ -514,6 +573,57 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(createdPayloads[1].singleSkinSpecification.material, "SS 304");
     assert.equal(createdPayloads[1].outerSkinSpecification, null);
     assert.equal(createdPayloads[1].innerSkinSpecification, null);
+
+    // Edit mode remains single-step with Update AHU and persisted coil section
+    const editHooks = createHooks();
+    const editModal = await compileJsx("src/pages/ahu/AhuFormModal.jsx", (id) => {
+      if (id === "react") return { ...editHooks.React, default: editHooks.React };
+      if (id === "../../features/ahu/ahuApi") {
+        return {
+          useGetAhuMetaQuery: () => ({ data: { meta: null } }),
+          useCreateAhuMutation: () => [() => ({ unwrap: async () => ({}) })],
+          useUpdateAhuMutation: () => [() => ({ unwrap: async () => ({ ahu: {} }) })],
+          useGetAhuComponentsQuery: () => ({ data: { components: [] } }),
+        };
+      }
+      if (id === "../../features/masterData/masterDataApi") {
+        return { useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS", status: "active" }] } }) };
+      }
+      if (id === "../../features/products/productsApi") {
+        return { useLazyGetItemsQuery: () => [() => ({ unwrap: async () => ({ items: [] }) })] };
+      }
+      if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id === "../../components/ui/Modal") return modalMock;
+      if (id === "../../components/ui/Button") {
+        return ({ children, onClick, ...p }) => editHooks.React.createElement("button", { onClick, ...p }, children);
+      }
+      if (id === "../../components/ui/Alert") return alertMock;
+      if (id === "../../components/ui/FormField") {
+        return {
+          FormField: ({ children }) => editHooks.React.createElement("div", {}, children),
+          Input: (p) => editHooks.React.createElement("input", p),
+          Select: ({ children, ...p }) => editHooks.React.createElement("select", p, children),
+          AsyncSelect: () => null,
+        };
+      }
+      if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuCoilSection") {
+        return ({ mode }) => editHooks.React.createElement("div", { "data-coil-mode": mode }, `CoilSection:${mode}`);
+      }
+      if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
+      if (id === "lucide-react") return iconStub;
+      throw new Error(`Unexpected AhuFormModal edit import: ${id}`);
+    });
+    editHooks.reset();
+    const editTree = editModal({
+      isOpen: true,
+      onClose: () => {},
+      onSuccess: () => {},
+      ahu: { _id: "ahu-edit", name: "Existing AHU", uom: "uom-nos", coilAssignments: [] },
+    });
+    assert.equal(collectNodes(editTree, (n) => n.type === "button" && textContent(n) === "Update AHU").length, 1);
+    assert.equal(collectNodes(editTree, (n) => n.type === "button" && textContent(n) === "Next").length, 0);
+    assert.equal(collectNodes(editTree, (n) => n.props?.["data-coil-mode"] === "persisted").length, 1);
   });
 
   test("AhuTechnicalDetailForm integrates Filter Item Catalog strictly, supports Blower/Motor/Heater, and marks Magnehelic unavailable", async () => {

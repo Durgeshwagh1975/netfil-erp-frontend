@@ -22,7 +22,8 @@ import {
   extractApiErrorMessage,
 } from './ahuConstants';
 import AhuCoilSection from './components/AhuCoilSection';
-import { RotateCcw, CheckSquare, Square } from 'lucide-react';
+import AhuConfigurationModal from './components/AhuConfigurationModal';
+import { RotateCcw, ArrowRight } from 'lucide-react';
 
 const toSkinFormState = (spec, fallback) => {
   const source = spec || fallback;
@@ -89,7 +90,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
   const { data: uomsData, error: uomError } = useGetUOMsQuery(undefined, {
     skip: !isOpen || !canViewUoms,
   });
-  const { data: componentsData } = useGetAhuComponentsQuery(
+  const { data: componentsData, isLoading: componentsLoading } = useGetAhuComponentsQuery(
     { isActive: 'true', limit: 100, sortBy: 'code_asc' },
     { skip: !isOpen || isEditMode }
   );
@@ -143,11 +144,18 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
     toSkinFormState(null, STANDARD_SKIN_SPEC_PRESETS.SINGLE_SKIN.singleSkinSpecification)
   );
 
+  const [createStep, setCreateStep] = useState(1);
   const [selectedComponentIds, setSelectedComponentIds] = useState([]);
   const [draftCoils, setDraftCoils] = useState([]);
   const [catalogItemMeta, setCatalogItemMeta] = useState({ label: '', secondaryLabel: '' });
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || isEditMode) {
+      setCreateStep(1);
+    }
+  }, [isOpen, isEditMode, ahu?._id]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -365,90 +373,107 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
     if (errorMessage) setErrorMessage('');
   };
 
-  const handleSubmit = async (e, openDetailAfter = false) => {
-    if (e) e.preventDefault();
-    setErrorMessage('');
-
+  const validateAndBuildBasePayload = () => {
     const cleanedName = String(formData.name || '').trim().replace(/\s+/g, ' ');
     if (!cleanedName) {
-      setErrorMessage('AHU Name is required.');
-      return;
+      return { error: 'AHU Name is required.' };
     }
     if (!formData.ahuType) {
-      setErrorMessage('AHU Type is required.');
-      return;
+      return { error: 'AHU Type is required.' };
     }
     if (!formData.uom) {
-      setErrorMessage('UOM is required.');
-      return;
+      return { error: 'UOM is required.' };
     }
     if (!formData.constructionType) {
-      setErrorMessage('Construction Type is required.');
-      return;
+      return { error: 'Construction Type is required.' };
     }
     if (!formData.insulationType) {
-      setErrorMessage('Insulation Type is required.');
-      return;
+      return { error: 'Insulation Type is required.' };
     }
 
     if (formData.constructionType === 'DOUBLE_SKIN') {
       const outerErr = validateSkinSpecState(outerSkin, 'Outer Skin');
       if (outerErr) {
-        setErrorMessage(outerErr);
-        return;
+        return { error: outerErr };
       }
       const innerErr = validateSkinSpecState(innerSkin, 'Inner Skin');
       if (innerErr) {
-        setErrorMessage(innerErr);
-        return;
+        return { error: innerErr };
       }
     } else {
       const singleErr = validateSkinSpecState(singleSkin, 'Single Skin');
       if (singleErr) {
-        setErrorMessage(singleErr);
-        return;
+        return { error: singleErr };
       }
     }
 
     const cfmParsed = parseOptionalNumericInput(formData.cfm, 'CFM');
     if (cfmParsed?.error) {
-      setErrorMessage(cfmParsed.error);
-      return;
+      return { error: cfmParsed.error };
     }
     const cmhParsed = parseOptionalNumericInput(formData.cmh, 'CMH');
     if (cmhParsed?.error) {
-      setErrorMessage(cmhParsed.error);
-      return;
+      return { error: cmhParsed.error };
     }
     const spParsed = parseOptionalNumericInput(formData.staticPressure, 'Static Pressure');
     if (spParsed?.error) {
-      setErrorMessage(spParsed.error);
-      return;
+      return { error: spParsed.error };
     }
 
-    const payload = {
-      name: cleanedName,
-      ahuType: formData.ahuType,
-      uom: formData.uom,
-      constructionType: formData.constructionType,
-      insulationType: formData.insulationType,
-      cfm: cfmParsed === null ? null : cfmParsed.value,
-      cmh: cmhParsed === null ? null : cmhParsed.value,
-      staticPressure: spParsed === null ? null : spParsed.value,
-      catalogItem: formData.catalogItem || null,
-      isActive: Boolean(formData.isActive),
-      ...(formData.constructionType === 'DOUBLE_SKIN'
-        ? {
-            outerSkinSpecification: buildSkinPayload(outerSkin),
-            innerSkinSpecification: buildSkinPayload(innerSkin),
-            singleSkinSpecification: null,
-          }
-        : {
-            outerSkinSpecification: null,
-            innerSkinSpecification: null,
-            singleSkinSpecification: buildSkinPayload(singleSkin),
-          }),
+    return {
+      payload: {
+        name: cleanedName,
+        ahuType: formData.ahuType,
+        uom: formData.uom,
+        constructionType: formData.constructionType,
+        insulationType: formData.insulationType,
+        cfm: cfmParsed === null ? null : cfmParsed.value,
+        cmh: cmhParsed === null ? null : cmhParsed.value,
+        staticPressure: spParsed === null ? null : spParsed.value,
+        catalogItem: formData.catalogItem || null,
+        isActive: Boolean(formData.isActive),
+        ...(formData.constructionType === 'DOUBLE_SKIN'
+          ? {
+              outerSkinSpecification: buildSkinPayload(outerSkin),
+              innerSkinSpecification: buildSkinPayload(innerSkin),
+              singleSkinSpecification: null,
+            }
+          : {
+              outerSkinSpecification: null,
+              innerSkinSpecification: null,
+              singleSkinSpecification: buildSkinPayload(singleSkin),
+            }),
+      },
     };
+  };
+
+  const handleNextStep = (e) => {
+    if (e) e.preventDefault();
+    setErrorMessage('');
+    const { error } = validateAndBuildBasePayload();
+    if (error) {
+      setErrorMessage(error);
+      return;
+    }
+    setCreateStep(2);
+  };
+
+  const handleBackStep = () => {
+    if (submitting) return;
+    setErrorMessage('');
+    setCreateStep(1);
+  };
+
+  const handleSubmit = async (e, openDetailAfter = false) => {
+    if (e) e.preventDefault();
+    if (submitting) return;
+    setErrorMessage('');
+
+    const { error, payload } = validateAndBuildBasePayload();
+    if (error) {
+      setErrorMessage(error);
+      return;
+    }
 
     if (!isEditMode && selectedComponentIds.length > 0) {
       payload.componentIds = selectedComponentIds;
@@ -491,6 +516,27 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
     }
   };
 
+  if (!isEditMode && createStep === 2) {
+    return (
+      <AhuConfigurationModal
+        isOpen={isOpen}
+        ahuName={String(formData.name || '').trim().replace(/\s+/g, ' ')}
+        activeComponents={activeComponents}
+        componentsLoading={componentsLoading}
+        selectedComponentIds={selectedComponentIds}
+        onToggleComponent={toggleInitialComponent}
+        draftCoils={draftCoils}
+        onDraftCoilsChange={setDraftCoils}
+        submitting={submitting}
+        errorMessage={errorMessage}
+        onClearError={() => setErrorMessage('')}
+        onBack={handleBackStep}
+        onClose={onClose}
+        onSubmit={() => handleSubmit(null, false)}
+      />
+    );
+  }
+
   return (
     <Modal
       isOpen={isOpen}
@@ -502,22 +548,26 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          {!isEditMode && (
+          {isEditMode ? (
+            <Button variant="primary" onClick={(e) => handleSubmit(e, false)} loading={submitting}>
+              Update AHU
+            </Button>
+          ) : (
             <Button
-              variant="outline"
-              onClick={(e) => handleSubmit(e, true)}
-              loading={submitting}
+              type="button"
+              variant="primary"
+              icon={ArrowRight}
+              iconPosition="right"
+              onClick={handleNextStep}
+              disabled={submitting}
             >
-              Create & Configure Components
+              Next
             </Button>
           )}
-          <Button variant="primary" onClick={(e) => handleSubmit(e, false)} loading={submitting}>
-            {isEditMode ? 'Update AHU' : 'Create AHU'}
-          </Button>
         </div>
       }
     >
-      <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-4">
+      <form onSubmit={isEditMode ? (e) => handleSubmit(e, false) : handleNextStep} className="space-y-4">
         {errorMessage && (
           <Alert type="danger" message={errorMessage} onClose={() => setErrorMessage('')} />
         )}
@@ -852,64 +902,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
           </FormField>
         </div>
 
-        {/* Section A: Initial Component Assignment on Create */}
-        {!isEditMode && activeComponents.length > 0 && (
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Initial Component Assignment (Optional)
-                </h4>
-                <p className="text-[11px] text-slate-500">
-                  Select component types to assign on creation. Technical details can be configured afterward.
-                </p>
-              </div>
-              {selectedComponentIds.length > 0 && (
-                <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-                  {selectedComponentIds.length} selected
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {activeComponents.map((comp) => {
-                const cid = String(comp._id);
-                const checked = selectedComponentIds.includes(cid);
-                return (
-                  <button
-                    key={cid}
-                    type="button"
-                    onClick={() => toggleInitialComponent(cid)}
-                    className={`flex items-center gap-2 p-2 rounded border text-left text-xs transition-colors cursor-pointer ${
-                      checked
-                        ? 'bg-blue-50 border-blue-300 text-blue-900 font-semibold'
-                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                    }`}
-                  >
-                    {checked ? (
-                      <CheckSquare size={14} className="text-blue-600 shrink-0" />
-                    ) : (
-                      <Square size={14} className="text-slate-400 shrink-0" />
-                    )}
-                    <span className="truncate">{comp.componentName}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Section B: Independent Coil Configuration (Create Draft & Edit Persisted) */}
-        {!isEditMode ? (
-          <AhuCoilSection
-            mode="draft"
-            draftCoils={draftCoils}
-            onDraftCoilsChange={setDraftCoils}
-            canEditCoils={true}
-            isActive={isOpen}
-            disabled={submitting}
-            compact
-          />
-        ) : (
+        {/* Coil Configuration on Edit (Persisted) */}
+        {isEditMode && (
           <AhuCoilSection
             mode="persisted"
             ahuId={ahu._id}
