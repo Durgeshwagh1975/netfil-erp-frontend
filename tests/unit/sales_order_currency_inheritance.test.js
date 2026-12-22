@@ -1073,6 +1073,7 @@ describe("Sales Order Module Enhancements - Frontend", () => {
       (rt) =>
         buildCommonMocks(rt, {
           "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => { } },
+          "../../services/certificateService": { __esModule: true, downloadCertificatePdf: () => { } },
           "../../context/AuthContext": { __esModule: true, useAuth: () => ({ user: { permissions: ["*"] }, hasPermission: () => true }) },
           "../../features/workOrders/workOrdersApi": {
             __esModule: true,
@@ -1093,9 +1094,16 @@ describe("Sales Order Module Enhancements - Frontend", () => {
             }),
             useGetWorkOrderAttachmentsQuery: () => ({ data: { attachments: [] } }),
           },
+          "../../features/certificates/certificatesApi": {
+            __esModule: true,
+            useGetWorkOrderCertificatesQuery: () => ({ data: { certificates: [], count: 0 }, isLoading: false }),
+          },
           "./WorkOrderEditModal": { __esModule: true, default: () => null },
           "./WorkOrderActionModal": { __esModule: true, default: () => null },
           "./components/WorkOrderAttachmentsSection": { __esModule: true, default: () => null },
+          "../certificates/PreTestCertificateModal": { __esModule: true, default: () => null },
+          "../certificates/PaoLeakTestCertificateModal": { __esModule: true, default: () => null },
+          "../certificates/CertificateDetailModal": { __esModule: true, default: () => null },
         })
     );
     const wdrt = createHooksRuntime();
