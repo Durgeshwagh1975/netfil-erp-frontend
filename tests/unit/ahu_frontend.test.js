@@ -279,13 +279,15 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     // 1. User without AHU permissions sees /items, and no separate AHU sidebar links
     hooks.reset();
     let tree = MainLayout({});
-    let links = collectNodes(tree, (n) => n.type === "a").map((a) => a.props.href);
+    let sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    let links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/items"), true);
     assert.equal(links.includes("/ahus"), false);
     assert.equal(links.includes("/ahu-components"), false);
-    assert.equal(textContent(tree).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Components"), false);
 
-    // 2. Even Admin / AHU_VIEW / AHU_COMPONENT_VIEW users do NOT see a separate AHU Master menu in sidebar
+    // 2. Users with AHU_VIEW and AHU_COMPONENT_VIEW see separate AHU Master and AHU Components entries inside Master
     currentUser = {
       id: "u2",
       roles: [
@@ -298,11 +300,33 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     };
     hooks.reset();
     tree = MainLayout({});
-    links = collectNodes(tree, (n) => n.type === "a").map((a) => a.props.href);
+    sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/items"), true);
+    assert.equal(links.includes("/ahus"), true);
+    assert.equal(links.includes("/ahu-components"), true);
+    assert.equal(textContent(sidebar).includes("AHU Master"), true);
+    assert.equal(textContent(sidebar).includes("AHU Components"), true);
+
+    // 2b. User with only AHU_COMPONENT_VIEW sees AHU Components but not AHU Master
+    currentUser = {
+      id: "u2b",
+      roles: [
+        {
+          roleName: "ComponentEngineer",
+          permissions: [{ permissionCode: "AHU_COMPONENT_VIEW" }],
+        },
+      ],
+      permissions: [],
+    };
+    hooks.reset();
+    tree = MainLayout({});
+    sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/ahus"), false);
-    assert.equal(links.includes("/ahu-components"), false);
-    assert.equal(textContent(tree).includes("AHU Master"), false);
+    assert.equal(links.includes("/ahu-components"), true);
+    assert.equal(textContent(sidebar).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Components"), true);
 
     // 3. ProtectedRoute checks remain enforced for /ahus and /ahu-components
     currentUser = {
