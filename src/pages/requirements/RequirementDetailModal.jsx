@@ -492,8 +492,8 @@ const RequirementDetailModal = ({
                       {isAhuReqItem ? (
                         <AhuEnquirySection
                           ahuId={ahuId}
-                          airflowInputUnit={reqItem.dimensions?.airflowInputUnit}
-                          airflowInputValue={reqItem.dimensions?.airflowInputValue}
+                          requiredCmh={reqItem.dimensions?.requiredCmh}
+                          requiredCfm={reqItem.dimensions?.requiredCfm}
                           readOnly
                         />
                       ) : (() => {

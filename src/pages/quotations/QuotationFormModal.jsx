@@ -3,6 +3,7 @@ import {
   useCreateQuotationMutation,
   useUpdateQuotationMutation,
   useGetQuotationByIdQuery,
+  useGetQuotationsQuery,
 } from '../../features/quotations/quotationsApi';
 import { useLazyGetClientsQuery, useGetUOMsQuery, useGetTermsQuery } from '../../features/masterData/masterDataApi';
 import {
@@ -29,10 +30,17 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
-import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw, SlidersHorizontal, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw, SlidersHorizontal, ChevronDown, ChevronUp, Wrench, Briefcase } from 'lucide-react';
 import QuotationRateSuggestion from './QuotationRateSuggestion';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
-import { resolveQuotationCurrency, buildTransportModeOptions } from '../../utils/quotationCurrency';
+import SparePartQuotationSection, { createEmptySparePartLine } from './components/SparePartQuotationSection';
+import ServiceQuotationSection, { createEmptyServiceLine } from './components/ServiceQuotationSection';
+import {
+  resolveQuotationCurrency,
+  buildTransportModeOptions,
+  isGstApplicableForQuotation,
+  roundToTwoDecimals,
+} from '../../utils/quotationCurrency';
 import {
   AHU_TYPE_OPTIONS,
   AHU_CONSTRUCTION_TYPE_OPTIONS,
@@ -48,6 +56,31 @@ export const QUOTATION_LINE_GROUPS = [
   { value: 'COIL', label: 'Coil' },
   { value: 'RAW_ITEM', label: 'Raw' },
 ];
+
+export const QUOTATION_CATEGORY_OPTIONS = [
+  { key: 'PRODUCT', label: 'Product', slug: 'product' },
+  { key: 'SPARE_PART', label: 'Spare Part', slug: 'spare' },
+  { key: 'SERVICE', label: 'Service', slug: 'service' },
+];
+
+export const normalizeSingleQuotationCategory = (rawCategory = 'product') => {
+  const lower = String(rawCategory || 'product').trim().toLowerCase();
+  if (lower === 'spare' || lower === 'spare_part' || lower === 'spare part') return 'spare';
+  if (lower === 'service') return 'service';
+  return 'product';
+};
+
+export const normalizeBackendItemType = (it = {}, fallbackCategory = 'product') => {
+  const upper = String(it?.itemType || it?.lineType || it?.dimensions?.itemCategoryType || '').trim().toUpperCase();
+  if (upper === 'SERVICE') return 'SERVICE';
+  if (upper === 'SPARE_PART' || upper === 'SPARE') return 'SPARE_PART';
+  if (upper === 'PRODUCT') return 'PRODUCT';
+  if (it?.rawMaterial) return 'SPARE_PART';
+  const catLower = String(fallbackCategory || 'product').trim().toLowerCase();
+  if (catLower === 'service') return 'SERVICE';
+  if (catLower === 'spare' || catLower === 'spare_part') return 'SPARE_PART';
+  return 'PRODUCT';
+};
 
 export const DEFAULT_LINE_FILTERS = {
   search: '',
@@ -83,6 +116,7 @@ export const createEmptyLineItem = ({ uomId = '', group = 'FILTER', category = '
   const isService = String(category || '').toLowerCase() === 'service';
   const resolvedGroup = isService ? 'SERVICE' : (normalizeGroupCode(group) || 'FILTER');
   return {
+    requirementItemId: null,
     item: '',
     itemGroup: resolvedGroup,
     ahuId: '',
@@ -367,7 +401,15 @@ const resolveLineAhuAssignments = (line, ahuDetailsById) => {
   return { components: fallbackComponents, coils: fallbackCoils, isLoading };
 };
 
-const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, initialRequirement = null }) => {
+const QuotationFormModal = ({
+  isOpen,
+  onClose,
+  onSuccess,
+  quotation = null,
+  initialRequirement = null,
+  initialParentQuotation = null,
+  initialCategory = null,
+}) => {
   const isEdit = Boolean(quotation && quotation._id);
 
   const [error, setError] = useState('');
@@ -377,7 +419,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
   // RTK Query Master Data and Mutations
   const { data: requirementsData, isLoading: loadingReqs } = useGetRequirementsQuery(
     { all: true },
-    { skip: !isOpen }
+    { skip: !isOpen, refetchOnMountOrArgChange: true }
   );
   const { data: itemsData, isLoading: loadingItems } = useGetProductsQuery(
     { typeFilter: 'MASTER', all: true, includeCoilDetails: 'true' },
@@ -408,6 +450,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   const { data: quotationDetailData, isLoading: loadingDetail } = useGetQuotationByIdQuery(quotation?._id, {
     skip: !isOpen || !isEdit || !quotation?._id,
+    refetchOnMountOrArgChange: true,
   });
 
   const [createQuotationMutation, { isLoading: creating }] = useCreateQuotationMutation();
@@ -473,6 +516,11 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   const filterMasterOptions = useMemo(() => filterOptionsData?.filterOptions || {}, [filterOptionsData]);
 
+  const rawMaterialCatalogItems = useMemo(
+    () => items.filter((it) => normalizeItemProductType(it) === 'RAW_ITEM'),
+    [items]
+  );
+
   const rawMaterialOptions = useMemo(() => {
     const rawItems = items.filter((it) => normalizeItemProductType(it) === 'RAW_ITEM');
     const mocSet = new Set();
@@ -506,11 +554,18 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
   const [customSubmitting, setCustomSubmitting] = useState(false);
   const submitting = creating || updating || customSubmitting;
 
-  // Initial Requirement Resolution
+  // Initial Requirement & Parent Product Quotation Resolution
   const initialReqObj = typeof initialRequirement === 'object' ? initialRequirement : null;
   const initialReqId = initialReqObj?._id || (typeof initialRequirement === 'string' ? initialRequirement : '');
-  const initialClientObj = typeof initialReqObj?.client === 'object' ? initialReqObj.client : null;
-  const initialClientId = initialClientObj?._id || initialReqObj?.client || '';
+  const initialParentObj = typeof initialParentQuotation === 'object' && initialParentQuotation !== null ? initialParentQuotation : null;
+  const initialParentId = initialParentObj?._id || (typeof initialParentQuotation === 'string' ? initialParentQuotation : '');
+  const initialResolvedCategory = normalizeSingleQuotationCategory(
+    initialCategory || (initialParentId ? 'spare' : (initialReqObj?.type === 'service' ? 'service' : 'product'))
+  );
+
+  const initialClientSource = initialParentObj?.client || initialReqObj?.client;
+  const initialClientObj = typeof initialClientSource === 'object' ? initialClientSource : null;
+  const initialClientId = initialClientObj?._id || (typeof initialClientSource === 'string' ? initialClientSource : '');
   const initialClientName = initialClientObj?.companyName || '';
   const initialClientCode = initialClientObj?.clientCode || '';
 
@@ -519,21 +574,24 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     client: initialClientId,
     clientName: initialClientName,
     clientCode: initialClientCode,
-    requirement: initialReqId,
-    quotationType: 'domestic',
-    quotationCategory: initialReqObj?.type === 'service' ? 'service' : 'product',
-    attentionPerson: initialReqObj?.client?.contactPerson || '',
-    salesPerson: initialReqObj?.salesPerson?._id || initialReqObj?.salesPerson || '',
+    requirement: initialParentId ? '' : initialReqId,
+    parentQuotation: initialParentId,
+    quotationType: initialParentObj?.quotationType || 'domestic',
+    quotationCategory: initialResolvedCategory,
+    attentionPerson: initialParentObj?.attentionPerson || initialClientObj?.contactPerson || '',
+    salesPerson: initialParentObj?.salesPerson?._id || initialParentObj?.salesPerson || initialReqObj?.salesPerson?._id || initialReqObj?.salesPerson || '',
     quotationDate: new Date().toISOString().split('T')[0],
     validTill: '',
     deadline: '',
     nextFollowUpDate: initialReqObj?.followUpDate ? new Date(initialReqObj.followUpDate).toISOString().split('T')[0] : '',
-    currency: 'INR',
+    currency: resolveQuotationCurrency(initialParentObj?.quotationType || 'domestic').code,
     pfAmount: 0,
     freightAmount: 0,
     discountRate: 0,
-    taxName: 'GST',
-    taxRate: 18,
+    taxName: isGstApplicableForQuotation(initialParentObj?.quotationType || 'domestic') ? 'GST' : '',
+    taxRate: isGstApplicableForQuotation(initialParentObj?.quotationType || 'domestic') ? 18 : 0,
+    lastDomesticTaxName: 'GST',
+    lastDomesticTaxRate: 18,
     paymentTerms: '',
     deliveryTerms: '',
     leadTimeTerms: '',
@@ -545,13 +603,50 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     remarks: '',
   });
 
-  // Line Items List
+  const activeCategory = normalizeSingleQuotationCategory(formData.quotationCategory);
+
+  const { data: parentProductQuotationsData, isLoading: loadingParentQuotes } = (typeof useGetQuotationsQuery === 'function'
+    ? useGetQuotationsQuery(
+      { eligibleAsParent: 'true' },
+      { skip: !isOpen || activeCategory === 'product' }
+    )
+    : { data: { quotations: [] }, isLoading: false });
+
+  const parentQuotationOptions = useMemo(() => {
+    const list = Array.isArray(parentProductQuotationsData?.quotations)
+      ? parentProductQuotationsData.quotations
+      : [];
+    if (initialParentObj?._id && !list.some((p) => String(p._id) === String(initialParentObj._id))) {
+      return [initialParentObj, ...list];
+    }
+    return list;
+  }, [parentProductQuotationsData, initialParentObj]);
+
+  const selectedParentObj = useMemo(() => {
+    if (!formData.parentQuotation) return null;
+    return parentQuotationOptions.find((p) => String(p._id) === String(formData.parentQuotation))
+      || (quotationDetailData?.quotation?.parentQuotation?._id && String(quotationDetailData.quotation.parentQuotation._id) === String(formData.parentQuotation)
+        ? quotationDetailData.quotation.parentQuotation
+        : initialParentObj);
+  }, [formData.parentQuotation, parentQuotationOptions, quotationDetailData, initialParentObj]);
+
+  // Line Items List (Product lines)
   const [lineItems, setLineItems] = useState([
     createEmptyLineItem({
       uomId: '',
-      group: initialReqObj?.type === 'service' ? 'SERVICE' : 'FILTER',
-      category: initialReqObj?.type === 'service' ? 'service' : 'product',
+      group: 'FILTER',
+      category: 'product',
     }),
+  ]);
+
+  // Spare Part Line Items (Raw Material catalog sourced)
+  const [sparePartItems, setSparePartItems] = useState([createEmptySparePartLine()]);
+
+  // Service Line Items (Manual description & amount)
+  const [serviceItems, setServiceItems] = useState(() => [
+    initialReqObj?.type === 'service' && initialReqObj?.serviceDescription
+      ? { ...createEmptyServiceLine(), description: initialReqObj.serviceDescription }
+      : createEmptyServiceLine(),
   ]);
 
   // Maps a single Requirement item to Quotation line item structure
@@ -597,9 +692,11 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     let remarksText = reqItem.remarks || selectedReq?.remarks || '';
 
+    const reqItemIdVal = reqItem._id || reqItem.requirementItemId || null;
     if (inferredGroup === 'SERVICE') {
       return {
         ...createEmptyLineItem({ uomId, group: 'SERVICE', category: 'service' }),
+        requirementItemId: reqItemIdVal,
         description,
         quantity: qty,
         uom: uomId,
@@ -624,6 +721,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       }
       return {
         ...createEmptyLineItem({ uomId, group: 'AHU', category: 'product' }),
+        requirementItemId: reqItemIdVal,
         item: itemId,
         ahuId,
         itemCategory: itemCatId,
@@ -648,6 +746,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     if (inferredGroup === 'COIL' || inferredGroup === 'RAW_ITEM') {
       return {
         ...createEmptyLineItem({ uomId, group: inferredGroup, category: 'product' }),
+        requirementItemId: reqItemIdVal,
         item: itemId,
         itemCategory: itemCatId,
         description,
@@ -737,6 +836,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const filterGradeVariant = reqItem.filterGradeVariant || reqItem.dimensions?.filterGradeVariant || itemObj?.gradeVariant?.variantId || itemObj?.filterGradeVariant || '';
 
     return {
+      requirementItemId: reqItemIdVal,
       item: itemId,
       itemGroup: 'FILTER',
       ahuId: '',
@@ -787,9 +887,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const clientName = reqClientObj?.companyName || '';
     const clientCode = reqClientObj?.clientCode || '';
     const salesPersonId = typeof selectedReq.salesPerson === 'object' ? selectedReq.salesPerson?._id : selectedReq.salesPerson;
-    const nextCatFromReq = String(selectedReq.type || '').toLowerCase() === 'service'
-      ? 'service'
-      : (formData.quotationCategory === 'spare' ? 'spare' : 'product');
+    const isReqService = String(selectedReq.type || '').toLowerCase() === 'service';
+    const nextCatFromReq = isReqService ? 'service' : 'product';
 
     setFormData((prev) => ({
       ...prev,
@@ -797,6 +896,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       clientName: clientName || prev.clientName,
       clientCode: clientCode || prev.clientCode,
       requirement: selectedReq._id || prev.requirement,
+      parentQuotation: '',
       quotationCategory: nextCatFromReq,
       salesPerson: salesPersonId || prev.salesPerson,
       attentionPerson: reqClientObj?.contactPerson || prev.attentionPerson,
@@ -808,8 +908,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       ? selectedReq.items
       : [selectedReq]; // Fallback to single top-level fields for legacy data
 
-    const mappedLineItems = reqItemsList.map((reqItem, idx) => mapReqItemToLineItem(reqItem, idx, selectedReq, allItems, allUoms));
-    setLineItems(mappedLineItems);
+    if (isReqService) {
+      const mappedServiceLines = reqItemsList.map((reqItem, idx) => ({
+        ...createEmptyServiceLine(),
+        requirementItemId: reqItem?._id || null,
+        description: reqItem?.description || selectedReq?.serviceDescription || `Service Line #${idx + 1}`,
+        unitPrice: Number(reqItem?.unitPrice || 0),
+        quantity: 1,
+      }));
+      setServiceItems(mappedServiceLines);
+    } else {
+      const mappedLineItems = reqItemsList.map((reqItem, idx) => mapReqItemToLineItem(reqItem, idx, selectedReq, allItems, allUoms));
+      setLineItems(mappedLineItems);
+    }
   };
 
   const linkedReq = useMemo(() => {
@@ -819,13 +930,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     return requirements.find((r) => r._id === reqObj) || null;
   }, [quotationDetailData, requirements]);
 
+  const isEditingDraftQuotation = useMemo(() => {
+    if (!isEdit) return false;
+    const statusVal = quotationDetailData?.quotation?.status ?? quotation?.status ?? '';
+    return String(statusVal).toLowerCase() === 'draft';
+  }, [isEdit, quotationDetailData, quotation]);
+
   const missingReqItemsCount = useMemo(() => {
-    if (!isEdit || !linkedReq || !Array.isArray(linkedReq.items)) return 0;
+    if (!isEditingDraftQuotation || !linkedReq || !Array.isArray(linkedReq.items)) return 0;
     return Math.max(0, linkedReq.items.length - lineItems.length);
-  }, [isEdit, linkedReq, lineItems.length]);
+  }, [isEditingDraftQuotation, linkedReq, lineItems.length]);
 
   const handleSyncMissingRequirementItems = () => {
-    if (!linkedReq || !Array.isArray(linkedReq.items)) return;
+    if (!isEditingDraftQuotation || !linkedReq || !Array.isArray(linkedReq.items)) return;
     const startIndex = lineItems.length;
     const newReqItems = linkedReq.items.slice(startIndex);
     if (newReqItems.length === 0) return;
@@ -842,11 +959,52 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     if (isEdit && quotationDetailData?.quotation) {
       const q = quotationDetailData.quotation;
+      const defaultUomId = uoms[0]?._id || '';
       if (Array.isArray(quotationDetailData.items) && quotationDetailData.items.length > 0) {
-        const loadedLineItems = quotationDetailData.items.map((it) => {
-          const detectedGroup = detectLineGroup(it, items, q.quotationCategory || 'product');
-          return {
+        const productBucket = [];
+        const spareBucket = [];
+        const serviceBucket = [];
+
+        quotationDetailData.items.forEach((it) => {
+          const itemType = normalizeBackendItemType(it, q.quotationCategory || 'product');
+          if (itemType === 'SERVICE') {
+            serviceBucket.push({
+              _id: it._id,
+              itemType: 'SERVICE',
+              requirementItemId: it.requirementItemId || null,
+              description: it.description || '',
+              unitPrice: it.unitPrice ?? it.lineTotal ?? 0,
+              quantity: it.quantity || 1,
+              remarks: it.remarks || '',
+            });
+            return;
+          }
+          if (itemType === 'SPARE_PART') {
+            spareBucket.push({
+              _id: it._id,
+              itemType: 'SPARE_PART',
+              requirementItemId: it.requirementItemId || null,
+              rawMaterial: it.rawMaterial?._id || it.rawMaterial || it.item?._id || it.item || '',
+              itemName: it.itemName || it.item?.itemName || '',
+              partCode: it.partCode || it.item?.itemCode || '',
+              description: it.description || it.itemName || '',
+              quantity: it.quantity || 1,
+              uom: it.uom?._id || it.uom || defaultUomId,
+              uomCode: it.uomCode || it.uom?.uomCode || '',
+              uomName: it.uomName || it.uom?.uomName || '',
+              unitPrice: it.unitPrice || 0,
+              hsnCode: it.hsnCode || '',
+              moc: it.dimensions?.moc || it.item?.moc || '',
+              itemCategory: it.itemCategory?._id || it.itemCategory || '',
+              remarks: it.remarks || '',
+            });
+            return;
+          }
+
+          const detectedGroup = detectLineGroup(it, items, 'product');
+          productBucket.push({
             _id: it._id,
+            requirementItemId: it.requirementItemId || null,
             item: it.item?._id || it.item || '',
             itemGroup: detectedGroup,
             ahuId: it.dimensions?.ahuId || '',
@@ -854,7 +1012,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             itemCategory: it.itemCategory?._id || it.itemCategory || '',
             description: it.description || '',
             quantity: it.quantity || 1,
-            uom: it.uom?._id || it.uom || '',
+            uom: it.uom?._id || it.uom || defaultUomId,
             unitPrice: it.unitPrice || 0,
             hsnCode: it.hsnCode || '',
             constructionType: it.constructionType || (detectedGroup === 'FILTER' ? 'FLANGE' : 'BOX'),
@@ -884,22 +1042,42 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               material: 'SS304',
               sides: 'One side',
             },
-          };
+          });
         });
-        let mergedLineItems = [...loadedLineItems];
+
+        let mergedProductLines = [...productBucket];
         const reqObj = q.requirement;
         const linkedReqDoc = typeof reqObj === 'object' && reqObj?._id ? reqObj : requirements.find((r) => r._id === reqObj);
-        if (linkedReqDoc && Array.isArray(linkedReqDoc.items) && linkedReqDoc.items.length > loadedLineItems.length) {
-          const newReqItems = linkedReqDoc.items.slice(loadedLineItems.length);
+        if (String(q.status || '').toLowerCase() === 'draft' && linkedReqDoc && Array.isArray(linkedReqDoc.items) && linkedReqDoc.items.length > productBucket.length && String(linkedReqDoc.type || '').toLowerCase() !== 'service') {
+          const newReqItems = linkedReqDoc.items.slice(productBucket.length);
           const newlyMapped = newReqItems.map((reqItem, offsetIdx) =>
-            mapReqItemToLineItem(reqItem, loadedLineItems.length + offsetIdx, linkedReqDoc, items, uoms)
+            mapReqItemToLineItem(reqItem, productBucket.length + offsetIdx, linkedReqDoc, items, uoms)
           );
-          mergedLineItems = [...loadedLineItems, ...newlyMapped];
+          mergedProductLines = [...productBucket, ...newlyMapped];
         }
-        setLineItems(mergedLineItems);
 
-        const loadedSubtotal = loadedLineItems.reduce(
-          (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+        const resolvedEditCat = q.quotationCategory && ['product', 'spare', 'service'].includes(String(q.quotationCategory).toLowerCase())
+          ? String(q.quotationCategory).toLowerCase()
+          : (spareBucket.length > 0 ? 'spare' : (serviceBucket.length > 0 ? 'service' : 'product'));
+
+        setLineItems(
+          mergedProductLines.length > 0
+            ? mergedProductLines
+            : [createEmptyLineItem({ uomId: defaultUomId, group: 'FILTER', category: 'product' })]
+        );
+        setSparePartItems(
+          spareBucket.length > 0
+            ? spareBucket
+            : [createEmptySparePartLine({ uomId: defaultUomId })]
+        );
+        setServiceItems(
+          serviceBucket.length > 0
+            ? serviceBucket
+            : [createEmptyServiceLine()]
+        );
+
+        const loadedSubtotal = quotationDetailData.items.reduce(
+          (sum, it) => sum + (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0),
           0
         );
         const qDiscountAmount = q.discountAmount || 0;
@@ -913,8 +1091,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           clientName: q.client?.companyName || '',
           clientCode: q.client?.clientCode || '',
           requirement: q.requirement?._id || q.requirement || '',
+          parentQuotation: q.parentQuotation?._id || q.parentQuotation || '',
           quotationType: q.quotationType || 'domestic',
-          quotationCategory: q.quotationCategory || 'product',
+          quotationCategory: resolvedEditCat,
           attentionPerson: q.attentionPerson || '',
           salesPerson: q.salesPerson?._id || q.salesPerson || '',
           quotationDate: q.quotationDate ? new Date(q.quotationDate).toISOString().split('T')[0] : '',
@@ -925,8 +1104,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           pfAmount: q.pfAmount || 0,
           freightAmount: q.freightAmount || 0,
           discountRate: calcRate,
-          taxName: q.taxName || 'GST',
-          taxRate: q.taxRate || 0,
+          taxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : '',
+          taxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 0,
+          lastDomesticTaxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : 'GST',
+          lastDomesticTaxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 18,
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
@@ -943,8 +1124,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           clientName: q.client?.companyName || '',
           clientCode: q.client?.clientCode || '',
           requirement: q.requirement?._id || q.requirement || '',
+          parentQuotation: q.parentQuotation?._id || q.parentQuotation || '',
           quotationType: q.quotationType || 'domestic',
-          quotationCategory: q.quotationCategory || 'product',
+          quotationCategory: normalizeSingleQuotationCategory(q.quotationCategory || 'product'),
           attentionPerson: q.attentionPerson || '',
           salesPerson: q.salesPerson?._id || q.salesPerson || '',
           quotationDate: q.quotationDate ? new Date(q.quotationDate).toISOString().split('T')[0] : '',
@@ -955,8 +1137,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           pfAmount: q.pfAmount || 0,
           freightAmount: q.freightAmount || 0,
           discountRate: 0,
-          taxName: q.taxName || 'GST',
-          taxRate: q.taxRate || 0,
+          taxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : '',
+          taxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 0,
+          lastDomesticTaxName: isGstApplicableForQuotation(q) ? (q.taxName || 'GST') : 'GST',
+          lastDomesticTaxRate: isGstApplicableForQuotation(q) ? (q.taxRate ?? 18) : 18,
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
@@ -972,7 +1156,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       // If creating a new quotation with a pre-selected requirement or initialRequirement
       const targetReqId = initialReqId || formData.requirement;
       const matchedReq = initialReqObj || requirements.find((r) => r._id === targetReqId);
-      if (matchedReq) {
+      if (matchedReq && !initialParentId && !initialCategory && (matchedReq._id || (Array.isArray(matchedReq.items) && matchedReq.items.length > 0))) {
         populateLineItemsFromRequirement(matchedReq, items, uoms);
       }
 
@@ -1029,11 +1213,20 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   useEffect(() => {
     if (!isOpen || uoms.length === 0) return;
-    const fallbackUom = uoms[0]?._id || '';
+    const fallbackUomObj = uoms[0];
+    const fallbackUom = fallbackUomObj?._id || '';
     if (!fallbackUom) return;
     setLineItems((prev) => {
       if (!prev.some((ln) => !ln.uom)) return prev;
       return prev.map((ln) => (ln.uom ? ln : { ...ln, uom: fallbackUom }));
+    });
+    setSparePartItems((prev) => {
+      if (!prev.some((ln) => !ln.uom)) return prev;
+      return prev.map((ln) => (
+        ln.uom
+          ? ln
+          : { ...ln, uom: fallbackUom, uomCode: ln.uomCode || fallbackUomObj?.uomCode || '', uomName: ln.uomName || fallbackUomObj?.uomName || '' }
+      ));
     });
   }, [isOpen, uoms]);
 
@@ -1102,12 +1295,20 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       }
     }
 
-    setError('');
+    const parentClientId = typeof selectedParentObj?.client === 'object' ? selectedParentObj?.client?._id : selectedParentObj?.client;
+    const mismatchParent = Boolean(formData.parentQuotation && parentClientId && String(parentClientId) !== String(clientId));
+
+    setError(
+      mismatchParent
+        ? 'Previous Parent Product Quotation belonged to a different customer and was deselected.'
+        : ''
+    );
     setFormData((prev) => ({
       ...prev,
       client: clientId,
       clientName: clientName,
       clientCode: clientCode,
+      ...(mismatchParent ? { parentQuotation: '' } : {}),
       attentionPerson: contactPerson || prev.attentionPerson,
     }));
   };
@@ -1205,7 +1406,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             }));
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     populateLineItemsFromRequirement(targetReq, items, uoms);
@@ -1243,83 +1444,61 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               }));
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     }
   }, [isOpen, formData.client, formData.clientName, requirements, triggerGetClients]);
 
-  // Quotation Category Switching Confirmation Handler (prevents Product/Service mixing)
-  const isServiceQuotation = String(formData.quotationCategory || 'product').toLowerCase() === 'service';
+  const hasLinkedChildren = Boolean(
+    isEdit && Array.isArray(quotationDetailData?.relatedQuotations) && quotationDetailData.relatedQuotations.length > 0
+  );
+  const isServiceQuotation = activeCategory === 'service';
 
-  const applyCategorySwitch = (nextCategory, clearLines = false) => {
-    const normalizedNext = String(nextCategory || 'product').toLowerCase();
-    setFormData((prev) => ({ ...prev, quotationCategory: normalizedNext }));
-    setError('');
-    if (clearLines) {
-      const defaultUom = uoms[0]?._id || '';
-      const freshLine = createEmptyLineItem({
-        uomId: defaultUom,
-        group: normalizedNext === 'service' ? 'SERVICE' : 'FILTER',
-        category: normalizedNext,
-      });
-      if (normalizedNext === 'service' && selectedRequirementObj?.type === 'service' && selectedRequirementObj?.serviceDescription) {
-        freshLine.description = selectedRequirementObj.serviceDescription;
-      }
-      setLineItems([freshLine]);
-    } else if (normalizedNext === 'service') {
-      setLineItems((prev) => prev.map((ln) => ({
-        ...ln,
-        item: '',
-        ahuId: '',
-        coilDetailId: '',
-        itemGroup: 'SERVICE',
-        constructionType: 'BOX',
-        dimensions: { itemGroupType: 'SERVICE' },
-        guard: { hasGuard: false, material: 'SS304', sides: 'One side' },
-        drawing: null,
-        drawingSnapshot: null,
-        filterGrade: null,
-        filterGradeName: '',
-        filterGradeVariant: '',
-      })));
-    } else {
-      setLineItems((prev) => prev.map((ln) => {
-        const nextGrp = ln.itemGroup === 'SERVICE' ? 'FILTER' : (ln.itemGroup || 'FILTER');
-        return {
-          ...ln,
-          itemGroup: nextGrp,
-          dimensions: { ...(ln.dimensions || {}), itemGroupType: nextGrp },
-        };
-      }));
-    }
-  };
-
-  const handleQuotationCategoryChange = (nextCategory) => {
-    const prevCategory = String(formData.quotationCategory || 'product').toLowerCase();
-    const targetCategory = String(nextCategory || 'product').toLowerCase();
-    if (prevCategory === targetCategory) return;
-
-    const isAcrossProductAndService =
-      (prevCategory === 'service' && targetCategory !== 'service') ||
-      (prevCategory !== 'service' && targetCategory === 'service');
-
-    const hasPopulatedLines = lineItems.length > 1 || lineItems.some((ln) => Boolean(
-      ln.item ||
-      ln.ahuId ||
-      ln.dimensions?.ahuId ||
-      ln.coilDetailId ||
-      String(ln.description || '').trim() ||
-      String(ln.remarks || '').trim() ||
-      String(ln.hsnCode || '').trim() ||
-      Number(ln.unitPrice) > 0
-    ));
-
-    if (isAcrossProductAndService && hasPopulatedLines) {
-      setPendingCategorySwitch(targetCategory);
+  // Non-destructive category switcher (Product | Spare Part | Service)
+  const handleCategorySelect = (nextCategorySlug) => {
+    const normalized = normalizeSingleQuotationCategory(nextCategorySlug);
+    if (normalized === activeCategory) return;
+    if (hasLinkedChildren) {
+      setError('Cannot change category of a Parent Product Quotation that has linked child quotations.');
       return;
     }
+    setError('');
+    setFormData((prev) => ({
+      ...prev,
+      quotationCategory: normalized,
+      ...(normalized === 'product' ? { parentQuotation: '' } : {}),
+    }));
+  };
 
-    applyCategorySwitch(targetCategory, isAcrossProductAndService);
+  // Optional Parent Product Quotation selector handler (populates customer & context without copying parent items)
+  const handleParentQuotationChange = (nextParentId) => {
+    if (!nextParentId) {
+      setError('');
+      setFormData((prev) => ({ ...prev, parentQuotation: '' }));
+      return;
+    }
+    const parentDoc = parentQuotationOptions.find((p) => String(p._id) === String(nextParentId));
+    if (!parentDoc) {
+      setFormData((prev) => ({ ...prev, parentQuotation: nextParentId }));
+      return;
+    }
+    const pClientObj = typeof parentDoc.client === 'object' && parentDoc.client !== null ? parentDoc.client : null;
+    const pClientId = pClientObj?._id || (typeof parentDoc.client === 'string' ? parentDoc.client : '');
+    const pClientName = pClientObj?.companyName || '';
+    const pClientCode = pClientObj?.clientCode || '';
+    const pSalesPerson = typeof parentDoc.salesPerson === 'object' ? parentDoc.salesPerson?._id : parentDoc.salesPerson;
+
+    setError('');
+    setFormData((prev) => ({
+      ...prev,
+      parentQuotation: parentDoc._id,
+      requirement: '',
+      client: pClientId || prev.client,
+      clientName: pClientName || prev.clientName,
+      clientCode: pClientCode || prev.clientCode,
+      attentionPerson: parentDoc.attentionPerson || pClientObj?.contactPerson || prev.attentionPerson,
+      salesPerson: pSalesPerson || prev.salesPerson,
+    }));
   };
 
   // Builds auto-populated fields from an AHU Master record (plus optional detail response)
@@ -1338,9 +1517,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
     const skinText = source.constructionType === 'DOUBLE_SKIN'
       ? [
-          source.outerSkinSpecification ? `Outer: ${formatSkinSpecLabel(source.outerSkinSpecification)}` : '',
-          source.innerSkinSpecification ? `Inner: ${formatSkinSpecLabel(source.innerSkinSpecification)}` : '',
-        ].filter(Boolean).join(', ')
+        source.outerSkinSpecification ? `Outer: ${formatSkinSpecLabel(source.outerSkinSpecification)}` : '',
+        source.innerSkinSpecification ? `Inner: ${formatSkinSpecLabel(source.innerSkinSpecification)}` : '',
+      ].filter(Boolean).join(', ')
       : (source.singleSkinSpecification ? `Skin: ${formatSkinSpecLabel(source.singleSkinSpecification)}` : '');
 
     const activeComps = Array.isArray(fullAhuDoc?.componentAssignments)
@@ -1714,7 +1893,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               return next;
             });
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       return;
     }
@@ -1986,28 +2165,36 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     setLineItems((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Dynamic Commercial Totals Calculation
+  // Dynamic Commercial Totals Calculation (for active independent category)
   const totals = React.useMemo(() => {
-    const subtotal = lineItems.reduce((sum, item) => {
-      const q = Number(item.quantity) || 0;
-      const p = Number(item.unitPrice) || 0;
-      return sum + q * p;
-    }, 0);
+    const subtotal = activeCategory === 'spare'
+      ? sparePartItems.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0)
+      : activeCategory === 'service'
+        ? serviceItems.reduce((sum, item) => sum + (Number(item.quantity) || 1) * (Number(item.unitPrice) || 0), 0)
+        : lineItems.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
 
     const dRate = Number(formData.discountRate) || 0;
     const discountRate = Math.min(100, Math.max(0, dRate));
-    const discountAmount = subtotal > 0 && discountRate > 0 ? (subtotal * discountRate) / 100 : 0;
+    const discountAmount = subtotal > 0 && discountRate > 0 ? roundToTwoDecimals((subtotal * discountRate) / 100) : 0;
 
     const pf = Number(formData.pfAmount) || 0;
     const freight = Number(formData.freightAmount) || 0;
-    const tRate = Number(formData.taxRate) || 0;
+    const gstApplicable = isGstApplicableForQuotation(formData.quotationType);
+    const tRate = gstApplicable ? Math.max(0, Number(formData.taxRate) || 0) : 0;
 
-    const taxableAmount = Math.max(0, subtotal - discountAmount + pf + freight);
-    const taxAmount = tRate > 0 ? (taxableAmount * tRate) / 100 : 0;
-    const grandTotal = Math.max(0, taxableAmount + taxAmount);
+    const taxableAmount = roundToTwoDecimals(Math.max(0, subtotal - discountAmount + pf + freight));
+    const taxAmount = gstApplicable && tRate > 0 ? roundToTwoDecimals((taxableAmount * tRate) / 100) : 0;
+    const grandTotal = roundToTwoDecimals(Math.max(0, taxableAmount + taxAmount));
 
-    return { subtotal, discountRate, discountAmount, taxableAmount, taxAmount, grandTotal };
-  }, [lineItems, formData.pfAmount, formData.freightAmount, formData.discountRate, formData.taxRate]);
+    return {
+      subtotal: roundToTwoDecimals(subtotal),
+      discountRate,
+      discountAmount,
+      taxableAmount,
+      taxAmount,
+      grandTotal,
+    };
+  }, [activeCategory, lineItems, sparePartItems, serviceItems, formData.pfAmount, formData.freightAmount, formData.discountRate, formData.taxRate, formData.quotationType]);
 
   // Form Submit Handler
   const handleSubmit = async (e) => {
@@ -2019,110 +2206,180 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       setError('Please select a Party / Client');
       return;
     }
-    if (!formData.requirement) {
-      setError('Please select a Requirement reference');
-      return;
-    }
-    if (!isEdit && isRequirementAlreadyQuoted) {
+    if (!isEdit && activeCategory === 'product' && formData.requirement && isRequirementAlreadyQuoted) {
       setError("A quotation has already been generated for this enquiry. Please use the Amend Quotation option to make changes.");
       return;
     }
 
-    if (lineItems.length === 0) {
-      setError('At least 1 line item is required');
-      return;
-    }
-
-    for (let i = 0; i < lineItems.length; i++) {
-      const it = lineItems[i];
-      if (!it.uom) {
-        setError(`Line item #${i + 1}: UOM is required`);
+    if (activeCategory === 'product') {
+      if (lineItems.length === 0) {
+        setError('At least 1 Product line item is required');
         return;
       }
-      if (!it.description.trim()) {
-        setError(`Line item #${i + 1}: Description is required`);
+      for (let i = 0; i < lineItems.length; i++) {
+        const it = lineItems[i];
+        if (!it.uom) {
+          setError(`Product line #${i + 1}: UOM is required`);
+          return;
+        }
+        if (!String(it.description || '').trim()) {
+          setError(`Product line #${i + 1}: Description is required`);
+          return;
+        }
+        if (Number(it.quantity) <= 0) {
+          setError(`Product line #${i + 1}: Quantity must be greater than 0`);
+          return;
+        }
+        if (Number(it.unitPrice) < 0) {
+          setError(`Product line #${i + 1}: Unit price cannot be negative`);
+          return;
+        }
+      }
+    } else if (activeCategory === 'spare') {
+      if (sparePartItems.length === 0) {
+        setError('At least 1 Spare Part item is required');
         return;
       }
-      if (Number(it.quantity) <= 0) {
-        setError(`Line item #${i + 1}: Quantity must be greater than 0`);
+      for (let i = 0; i < sparePartItems.length; i++) {
+        const sp = sparePartItems[i];
+        if (!sp.rawMaterial && !String(sp.itemName || sp.description || '').trim()) {
+          setError(`Spare Part #${i + 1}: Please select a Raw Material item`);
+          return;
+        }
+        if (!String(sp.description || sp.itemName || '').trim()) {
+          setError(`Spare Part #${i + 1}: Description is required`);
+          return;
+        }
+        if (Number(sp.quantity) <= 0) {
+          setError(`Spare Part #${i + 1}: Quantity must be greater than 0`);
+          return;
+        }
+        if (Number(sp.unitPrice) < 0) {
+          setError(`Spare Part #${i + 1}: Unit price cannot be negative`);
+          return;
+        }
+      }
+    } else if (activeCategory === 'service') {
+      if (serviceItems.length === 0) {
+        setError('At least 1 Service item is required');
         return;
       }
-      if (Number(it.unitPrice) < 0) {
-        setError(`Line item #${i + 1}: Unit price cannot be negative`);
-        return;
-      }
-      if (isServiceQuotation && (it.item || it.ahuId || it.dimensions?.ahuId || ['AHU', 'FILTER', 'COIL', 'RAW_ITEM'].includes(it.itemGroup))) {
-        setError(`Line item #${i + 1}: Product and Service quotation lines cannot be mixed.`);
-        return;
-      }
-      if (!isServiceQuotation && it.itemGroup === 'SERVICE') {
-        setError(`Line item #${i + 1}: Product and Service quotation lines cannot be mixed.`);
-        return;
+      for (let i = 0; i < serviceItems.length; i++) {
+        const sv = serviceItems[i];
+        if (!String(sv.description || '').trim()) {
+          setError(`Service #${i + 1}: Service description is required`);
+          return;
+        }
+        if (Number(sv.unitPrice) < 0 || Number.isNaN(Number(sv.unitPrice))) {
+          setError(`Service #${i + 1}: Amount must be a valid non-negative number`);
+          return;
+        }
       }
     }
 
     setCustomSubmitting(true);
     try {
-      const lineItemsPayload = lineItems.map((item) => {
-        const groupType = isServiceQuotation ? 'SERVICE' : (item.itemGroup || 'FILTER');
-        const isFilterLine = groupType === 'FILTER';
-        const isAhuLine = groupType === 'AHU';
-        const rawAhuCmh = item.dimensions?.ahuCmh;
-        const normalizedAhuCmh = (rawAhuCmh !== undefined && rawAhuCmh !== null && rawAhuCmh !== '')
-          ? Number(String(rawAhuCmh).replace(/,/g, ''))
-          : undefined;
-
-        return {
-          _id: item._id || undefined,
-          itemGroupType: groupType,
-          lineType: groupType === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
-          item: isServiceQuotation ? null : (item.item || null),
-          itemCategory: isServiceQuotation ? null : (item.itemCategory || null),
-          description: item.description,
-          quantity: Number(item.quantity),
-          uom: item.uom,
-          unitPrice: Number(item.unitPrice),
-          hsnCode: item.hsnCode,
-          constructionType: isFilterLine ? (item.constructionType || 'FLANGE') : 'BOX',
-          holeCount: isFilterLine ? (item.holeCount || null) : null,
-          flangeHoleConfig: isFilterLine ? (item.flangeHoleConfig || null) : null,
-          flangeDesign: isFilterLine ? (item.flangeDesign || null) : null,
-          flangeDesignSnapshot: isFilterLine ? (item.flangeDesignSnapshot || null) : null,
-          filterGrade: isFilterLine ? (item.filterGrade || null) : null,
-          filterGradeVariant: isFilterLine ? (item.filterGradeVariant || '') : '',
-          drawing: isFilterLine ? (item.drawing || null) : null,
-          drawingSnapshot: isFilterLine ? (item.drawingSnapshot || null) : null,
+      const lineItemsPayload = activeCategory === 'spare'
+        ? sparePartItems.map((sp) => ({
+          _id: sp._id || undefined,
+          itemType: 'SPARE_PART',
+          lineType: 'SPARE_PART',
+          requirementItemId: sp.requirementItemId || null,
+          rawMaterial: sp.rawMaterial || null,
+          item: sp.rawMaterial || null,
+          itemName: sp.itemName || sp.description || '',
+          partCode: sp.partCode || '',
+          description: String(sp.description || sp.itemName || '').trim(),
+          quantity: Number(sp.quantity) || 1,
+          uom: sp.uom || uoms[0]?._id || null,
+          uomCode: sp.uomCode || '',
+          uomName: sp.uomName || '',
+          unitPrice: Number(sp.unitPrice) || 0,
+          hsnCode: sp.hsnCode || '',
+          itemCategory: sp.itemCategory || null,
           dimensions: {
-            ...(item.dimensions || {}),
-            itemGroupType: groupType,
-            ...(isAhuLine ? {
-              ahuId: item.ahuId || item.dimensions?.ahuId || '',
-              ahuType: item.dimensions?.ahuType || '',
-              ahuConstructionType: item.dimensions?.ahuConstructionType || '',
-              ...(normalizedAhuCmh !== undefined && Number.isFinite(normalizedAhuCmh) ? { ahuCmh: normalizedAhuCmh } : {}),
-            } : {}),
-            guard: isFilterLine && item.guard && item.guard.hasGuard ? {
-              hasGuard: true,
-              material: item.guard.material || 'SS304',
-              sides: item.guard.sides || 'One side',
-            } : undefined,
+            itemGroupType: 'RAW_ITEM',
+            itemCategoryType: 'SPARE_PART',
+            moc: sp.moc || '',
           },
-          guard: isFilterLine && item.guard && item.guard.hasGuard ? {
-            hasGuard: true,
-            material: item.guard.material || 'SS304',
-            sides: item.guard.sides || 'One side',
-          } : { hasGuard: false, material: null, sides: null },
-          specifications: item.specifications || [],
-          remarks: item.remarks || '',
-        };
-      });
+          remarks: sp.remarks || '',
+        }))
+        : activeCategory === 'service'
+          ? serviceItems.map((sv) => ({
+            _id: sv._id || undefined,
+            itemType: 'SERVICE',
+            lineType: 'SERVICE',
+            itemGroupType: 'SERVICE',
+            requirementItemId: sv.requirementItemId || null,
+            description: String(sv.description || '').trim(),
+            quantity: Number(sv.quantity) || 1,
+            unitPrice: Number(sv.unitPrice) || 0,
+            remarks: sv.remarks || '',
+          }))
+          : lineItems.map((item) => {
+            const groupType = item.itemGroup && item.itemGroup !== 'SERVICE' ? item.itemGroup : 'FILTER';
+            const isFilterLine = groupType === 'FILTER';
+            const isAhuLine = groupType === 'AHU';
+            const rawAhuCmh = item.dimensions?.ahuCmh;
+            const normalizedAhuCmh = (rawAhuCmh !== undefined && rawAhuCmh !== null && rawAhuCmh !== '')
+              ? Number(String(rawAhuCmh).replace(/,/g, ''))
+              : undefined;
+
+            return {
+              _id: item._id || undefined,
+              itemType: 'PRODUCT',
+              requirementItemId: item.requirementItemId || null,
+              itemGroupType: groupType,
+              lineType: 'PRODUCT',
+              item: item.item || null,
+              itemCategory: item.itemCategory || null,
+              description: item.description,
+              quantity: Number(item.quantity),
+              uom: item.uom,
+              unitPrice: Number(item.unitPrice),
+              hsnCode: item.hsnCode,
+              constructionType: isFilterLine ? (item.constructionType || 'FLANGE') : 'BOX',
+              holeCount: isFilterLine ? (item.holeCount || null) : null,
+              flangeHoleConfig: isFilterLine ? (item.flangeHoleConfig || null) : null,
+              flangeDesign: isFilterLine ? (item.flangeDesign || null) : null,
+              flangeDesignSnapshot: isFilterLine ? (item.flangeDesignSnapshot || null) : null,
+              filterGrade: isFilterLine ? (item.filterGrade || null) : null,
+              filterGradeVariant: isFilterLine ? (item.filterGradeVariant || '') : '',
+              drawing: isFilterLine ? (item.drawing || null) : null,
+              drawingSnapshot: isFilterLine ? (item.drawingSnapshot || null) : null,
+              dimensions: {
+                ...(item.dimensions || {}),
+                itemGroupType: groupType,
+                ...(isAhuLine ? {
+                  ahuId: item.ahuId || item.dimensions?.ahuId || '',
+                  ahuType: item.dimensions?.ahuType || '',
+                  ahuConstructionType: item.dimensions?.ahuConstructionType || '',
+                  ...(normalizedAhuCmh !== undefined && Number.isFinite(normalizedAhuCmh) ? { ahuCmh: normalizedAhuCmh } : {}),
+                } : {}),
+                guard: isFilterLine && item.guard && item.guard.hasGuard ? {
+                  hasGuard: true,
+                  material: item.guard.material || 'SS304',
+                  sides: item.guard.sides || 'One side',
+                } : undefined,
+              },
+              guard: isFilterLine && item.guard && item.guard.hasGuard ? {
+                hasGuard: true,
+                material: item.guard.material || 'SS304',
+                sides: item.guard.sides || 'One side',
+              } : { hasGuard: false, material: null, sides: null },
+              specifications: item.specifications || [],
+              remarks: item.remarks || '',
+            };
+          });
 
       const isExportPayload = String(formData.quotationType || '').trim().toLowerCase() === 'export';
+      const gstApplicablePayload = isGstApplicableForQuotation(formData.quotationType);
       const headerPayload = {
         client: formData.client,
-        requirement: formData.requirement,
+        requirement: activeCategory === 'product' ? (formData.requirement || null) : null,
+        parentQuotation: activeCategory === 'product' ? null : (formData.parentQuotation || null),
         quotationType: formData.quotationType,
-        quotationCategory: formData.quotationCategory,
+        quotationCategory: activeCategory,
         attentionPerson: formData.attentionPerson,
         salesPerson: formData.salesPerson || null,
         quotationDate: formData.quotationDate,
@@ -2133,19 +2390,19 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         pfAmount: Number(formData.pfAmount) || 0,
         freightAmount: Number(formData.freightAmount) || 0,
         discountAmount: Number(totals.discountAmount) || 0,
-        taxName: formData.taxName,
-        taxRate: Number(formData.taxRate) || 0,
+        taxName: gstApplicablePayload ? formData.taxName : '',
+        taxRate: gstApplicablePayload ? (Number(formData.taxRate) || 0) : 0,
         paymentTerms: formData.paymentTerms,
         deliveryTerms: formData.deliveryTerms,
         leadTimeTerms: formData.leadTimeTerms,
         generalTerms: formData.generalTerms,
         ...(isExportPayload
           ? {
-              modeOfTransportTerm: formData.modeOfTransportTerm || null,
-              modeOfTransportCode: formData.modeOfTransportCode || '',
-              modeOfTransportName: formData.modeOfTransportName || '',
-              modeOfTransport: formData.modeOfTransportCode || formData.modeOfTransport || '',
-            }
+            modeOfTransportTerm: formData.modeOfTransportTerm || null,
+            modeOfTransportCode: formData.modeOfTransportCode || '',
+            modeOfTransportName: formData.modeOfTransportName || '',
+            modeOfTransport: formData.modeOfTransportCode || formData.modeOfTransport || '',
+          }
           : {}),
         remarks: formData.remarks,
         items: lineItemsPayload,
@@ -2213,28 +2470,71 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 />
               </div>
 
-              <div>
-                <label className="form-label">Requirement Reference *</label>
-                <Select
-                  value={formData.requirement}
-                  onChange={(e) => handleRequirementChange(e.target.value)}
-                  required
-                >
-                  <option value="">
-                    {availableRequirements.length > 0 ? 'Select Requirement Reference' : 'No Enquiries Available'}
-                  </option>
-                  {availableRequirements.map((r) => {
-                    const clientName = typeof r.client === 'object' ? r.client?.companyName : '';
-                    const alreadyQuoted = !isEdit && Boolean(r.linkedQuotation);
-                    return (
-                      <option key={r._id} value={r._id} disabled={alreadyQuoted}>
-                        {r.requirementNo}{clientName ? ` — ${clientName}` : ''} ({r.type === 'product' ? 'Product' : 'Service'})
-                        {alreadyQuoted ? ` — [Quotation ${r.linkedQuotation.quotationNo} Already Generated]` : ''}
-                      </option>
-                    );
-                  })}
-                </Select>
-              </div>
+              {activeCategory === 'product' ? (
+                <div>
+                  <label className="form-label">Requirement Reference (Optional)</label>
+                  <Select
+                    value={formData.requirement}
+                    onChange={(e) => handleRequirementChange(e.target.value)}
+                  >
+                    <option value="">
+                      {availableRequirements.length > 0 ? 'Optional — Link Customer Requirement / Enquiry' : 'No Enquiries Available'}
+                    </option>
+                    {availableRequirements.map((r) => {
+                      const clientName = typeof r.client === 'object' ? r.client?.companyName : '';
+                      const alreadyQuoted = !isEdit && Boolean(r.linkedQuotation);
+                      return (
+                        <option key={r._id} value={r._id} disabled={alreadyQuoted}>
+                          {r.requirementNo}{clientName ? ` — ${clientName}` : ''} ({r.type === 'product' ? 'Product' : 'Service'})
+                          {alreadyQuoted ? ` — [Quotation ${r.linkedQuotation.quotationNo} Already Generated]` : ''}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="form-label mb-0">Parent Product Quotation (Optional)</label>
+                    {formData.parentQuotation && !initialParentId && (
+                      <button
+                        type="button"
+                        onClick={() => handleParentQuotationChange('')}
+                        className="text-[11px] font-medium text-indigo-700 hover:underline"
+                      >
+                        Detach Parent (Standalone)
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={formData.parentQuotation}
+                    onChange={(e) => handleParentQuotationChange(e.target.value)}
+                    disabled={Boolean(initialParentId) || loadingParentQuotes}
+                    aria-label="Parent Product Quotation"
+                  >
+                    <option value="">
+                      None — Create Independent Standalone {activeCategory === 'spare' ? 'Spare Part' : 'Service'} Quotation
+                    </option>
+                    {parentQuotationOptions.map((pq) => {
+                      const pClient = typeof pq.client === 'object' ? pq.client?.companyName : '';
+                      return (
+                        <option key={pq._id} value={pq._id}>
+                          {pq.quotationNo}{pClient ? ` — ${pClient}` : ''}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+              )}
+
+              {activeCategory !== 'product' && selectedParentObj && (
+                <div className="md:col-span-2 bg-indigo-50/70 border border-indigo-200 rounded-lg px-3 py-2 flex items-center text-xs">
+                  <span className="font-medium text-indigo-950">
+                    Parent Quotation:{' '}
+                    <span className="font-mono font-semibold text-indigo-700">{selectedParentObj.quotationNo}</span>
+                  </span>
+                </div>
+              )}
 
               <div>
                 <label className="form-label">Quotation Type</label>
@@ -2242,11 +2542,34 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   value={formData.quotationType}
                   onChange={(e) => {
                     const nextType = e.target.value;
-                    setFormData((prev) => ({
-                      ...prev,
-                      quotationType: nextType,
-                      currency: resolveQuotationCurrency(nextType).code,
-                    }));
+                    setFormData((prev) => {
+                      const prevGstApplicable = isGstApplicableForQuotation(prev.quotationType);
+                      const nextGstApplicable = isGstApplicableForQuotation(nextType);
+                      let nextTaxRate = prev.taxRate;
+                      let nextTaxName = prev.taxName;
+                      let nextLastDomesticRate = prev.lastDomesticTaxRate ?? 18;
+                      let nextLastDomesticName = prev.lastDomesticTaxName || 'GST';
+
+                      if (prevGstApplicable && !nextGstApplicable) {
+                        nextLastDomesticRate = prev.taxRate === '' || prev.taxRate === null || prev.taxRate === undefined ? 18 : prev.taxRate;
+                        nextLastDomesticName = prev.taxName || 'GST';
+                        nextTaxRate = 0;
+                        nextTaxName = '';
+                      } else if (!prevGstApplicable && nextGstApplicable) {
+                        nextTaxRate = nextLastDomesticRate !== '' && nextLastDomesticRate !== null && nextLastDomesticRate !== undefined ? nextLastDomesticRate : 18;
+                        nextTaxName = nextLastDomesticName || 'GST';
+                      }
+
+                      return {
+                        ...prev,
+                        quotationType: nextType,
+                        currency: resolveQuotationCurrency(nextType).code,
+                        taxRate: nextTaxRate,
+                        taxName: nextTaxName,
+                        lastDomesticTaxRate: nextLastDomesticRate,
+                        lastDomesticTaxName: nextLastDomesticName,
+                      };
+                    });
                   }}
                 >
                   <option value="domestic">Domestic</option>
@@ -2254,16 +2577,50 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 </Select>
               </div>
 
-              <div>
-                <label className="form-label">Quotation Category</label>
-                <Select
-                  value={formData.quotationCategory}
-                  onChange={(e) => handleQuotationCategoryChange(e.target.value)}
-                >
-                  <option value="product">Product</option>
-                  <option value="service">Service</option>
-                  <option value="spare">Spare</option>
-                </Select>
+              <div className="md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="form-label mb-0">Quotation Category *</label>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    {activeCategory === 'spare'
+                      ? (formData.parentQuotation ? 'Child Spare Part Quotation' : 'Standalone Spare Part Quotation')
+                      : activeCategory === 'service'
+                        ? (formData.parentQuotation ? 'Child Service Quotation' : 'Standalone Service Quotation')
+                        : 'Product Quotation'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Quotation Category">
+                  {QUOTATION_CATEGORY_OPTIONS.map((cat) => {
+                    const isSelected = activeCategory === cat.slug;
+                    const IconComp = cat.key === 'SPARE_PART' ? Wrench : cat.key === 'SERVICE' ? Briefcase : Package;
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={hasLinkedChildren && !isSelected}
+                        onClick={() => handleCategorySelect(cat.slug)}
+                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-all ${isSelected
+                          ? 'border-indigo-500 bg-indigo-50/70 text-indigo-950 shadow-2xs ring-1 ring-indigo-300'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50'
+                          }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <IconComp size={15} className={isSelected ? 'text-indigo-600' : 'text-slate-400'} />
+                          <span className="text-xs font-semibold">{cat.label}</span>
+                        </div>
+                        <span
+                          className={`w-4 h-4 rounded-full flex items-center justify-center border ${isSelected
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'bg-white border-slate-300 text-transparent'
+                            }`}
+                        >
+                          •
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
@@ -2334,13 +2691,14 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             </div>
           </div>
 
-          {/* Section 2: Quotation Line Items (Manual Unit Rate Entry) */}
+          {/* Section 2A: Product Quotation Items */}
+          {activeCategory === 'product' && (
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
               <div className="flex items-center space-x-2">
                 <Package size={16} className="text-indigo-600" />
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider m-0">
-                  2. Quotation Line Items (Manual Rate Entry)
+                  Product Quotation Items (Manual Rate Entry)
                 </h4>
               </div>
               <div className="flex items-center gap-2">
@@ -2387,905 +2745,925 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   : { components: [], coils: [], isLoading: false };
 
                 return (
-                <div
-                  key={idx}
-                  className="p-4 border border-slate-200 rounded-xl bg-white shadow-xs hover:border-slate-300 transition-all space-y-3 relative overflow-hidden"
-                >
-                  <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 -mx-4 -mt-4 px-4 py-2.5 rounded-t-xl border-b border-slate-200/80 mb-2">
-                    <div className="flex items-center space-x-2">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                        Line #{idx + 1}
-                      </span>
-                      {isServiceQuotation ? (
-                        <span className="text-[10px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded border border-sky-200">
-                          Service Line
+                  <div
+                    key={idx}
+                    className="p-4 border border-slate-200 rounded-xl bg-white shadow-xs hover:border-slate-300 transition-all space-y-3 relative overflow-hidden"
+                  >
+                    <div className="flex flex-wrap justify-between items-center gap-2 bg-slate-50 -mx-4 -mt-4 px-4 py-2.5 rounded-t-xl border-b border-slate-200/80 mb-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                          Line #{idx + 1}
                         </span>
-                      ) : (line.item || line.ahuId) ? (
-                        <span className="text-[10px] font-medium text-slate-600 bg-slate-200/70 px-2 py-0.5 rounded">
-                          {activeGroup === 'AHU' ? 'AHU Master' : activeGroup === 'RAW_ITEM' ? 'Raw Master' : activeGroup === 'COIL' ? 'Coil Master' : 'Catalog Item'}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {!isServiceQuotation && (
-                        <div
-                          className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden"
-                          role="group"
-                          aria-label={`Line ${idx + 1} Item Group`}
-                        >
-                          {QUOTATION_LINE_GROUPS.map((grp) => {
-                            const isSelected = activeGroup === grp.value;
-                            return (
-                              <button
-                                key={grp.value}
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() => handleLineGroupChange(idx, grp.value)}
-                                className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${
-                                  isSelected
-                                    ? 'bg-indigo-600 text-white'
-                                    : 'bg-white text-slate-700 hover:bg-slate-100'
-                                }`}
-                              >
-                                {grp.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {lineItems.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => handleRemoveLineItem(idx)}
-                          className="text-red-600 hover:text-red-700 hover:bg-red-50 text-xs px-2 py-0.5"
-                        >
-                          <Trash2 size={13} className="mr-1" /> Remove Line
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Group-specific Item Master Filters (Product Quotations Only) */}
-                  {!isServiceQuotation && (
-                    <div className={`bg-slate-50/80 border border-slate-200/80 rounded-lg transition-all ${isFiltersExpanded ? 'p-2.5 space-y-2' : 'px-2.5 py-1.5'}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            aria-expanded={isFiltersExpanded}
-                            onClick={() => handleToggleLineFlag(idx, 'filtersExpanded')}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 hover:text-indigo-700 transition-colors cursor-pointer"
-                          >
-                            <SlidersHorizontal size={12} className="text-slate-500 shrink-0" />
-                            <span>Filters</span>
-                            {isFiltersExpanded ? (
-                              <ChevronUp size={13} className="text-slate-500 shrink-0" />
-                            ) : (
-                              <ChevronDown size={13} className="text-slate-500 shrink-0" />
-                            )}
-                          </button>
-                          {activeFilterCount > 0 && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-700 border border-indigo-200">
-                              {`${activeFilterCount} active`}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-slate-500">
-                            {filteredOptions.length} matching {groupRecordLabel} record{filteredOptions.length === 1 ? '' : 's'}
+                        {isServiceQuotation ? (
+                          <span className="text-[10px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded border border-sky-200">
+                            Service Line
                           </span>
-                          {hasActiveLineFilters && (
+                        ) : (line.item || line.ahuId) ? (
+                          <span className="text-[10px] font-medium text-slate-600 bg-slate-200/70 px-2 py-0.5 rounded">
+                            {activeGroup === 'AHU' ? 'AHU Master' : activeGroup === 'RAW_ITEM' ? 'Raw Master' : activeGroup === 'COIL' ? 'Coil Master' : 'Catalog Item'}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {!isServiceQuotation && (
+                          <div
+                            className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden"
+                            role="group"
+                            aria-label={`Line ${idx + 1} Item Group`}
+                          >
+                            {QUOTATION_LINE_GROUPS.map((grp) => {
+                              const isSelected = activeGroup === grp.value;
+                              return (
+                                <button
+                                  key={grp.value}
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  onClick={() => handleLineGroupChange(idx, grp.value)}
+                                  className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${
+                                    isSelected
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-white text-slate-700 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {grp.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {lineItems.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => handleRemoveLineItem(idx)}
+                            className="text-red-600 hover:text-red-700 hover:bg-red-50 text-xs px-2 py-0.5"
+                          >
+                            <Trash2 size={13} className="mr-1" /> Remove Line
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Group-specific Item Master Filters (Product Quotations Only) */}
+                    {!isServiceQuotation && (
+                      <div className={`bg-slate-50/80 border border-slate-200/80 rounded-lg transition-all ${isFiltersExpanded ? 'p-2.5 space-y-2' : 'px-2.5 py-1.5'}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleLineFilterReset(idx)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              aria-expanded={isFiltersExpanded}
+                              onClick={() => handleToggleLineFlag(idx, 'filtersExpanded')}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 hover:text-indigo-700 transition-colors cursor-pointer"
                             >
-                              <RotateCcw size={10} />
-                              <span>Reset</span>
+                              <SlidersHorizontal size={12} className="text-slate-500 shrink-0" />
+                              <span>Filters</span>
+                              {isFiltersExpanded ? (
+                                <ChevronUp size={13} className="text-slate-500 shrink-0" />
+                              ) : (
+                                <ChevronDown size={13} className="text-slate-500 shrink-0" />
+                              )}
                             </button>
+                            {activeFilterCount > 0 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-700 border border-indigo-200">
+                                {`${activeFilterCount} active`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-slate-500">
+                              {filteredOptions.length} matching {groupRecordLabel} record{filteredOptions.length === 1 ? '' : 's'}
+                            </span>
+                            {hasActiveLineFilters && (
+                              <button
+                                type="button"
+                                onClick={() => handleLineFilterReset(idx)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                <RotateCcw size={10} />
+                                <span>Reset</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isFiltersExpanded && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 pt-1.5 border-t border-slate-200/70">
+                            <Input
+                              type="text"
+                              placeholder={`Search ${activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw item' : activeGroup.toLowerCase()}...`}
+                              value={lineFilters.search}
+                              onChange={(e) => handleLineFilterChange(idx, 'search', e.target.value)}
+                              className="text-xs bg-white"
+                            />
+
+                            {activeGroup === 'AHU' && (
+                              <>
+                                <Select
+                                  value={lineFilters.ahuType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'ahuType', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="AHU Type Filter"
+                                >
+                                  <option value="">All AHU Types</option>
+                                  {ahuTypeFilterOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.constructionType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="AHU Construction Filter"
+                                >
+                                  <option value="">All Construction</option>
+                                  {ahuConstructionFilterOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.insulationType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'insulationType', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="AHU Insulation Filter"
+                                >
+                                  <option value="">All Insulation</option>
+                                  {ahuInsulationFilterOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.uom}
+                                  onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="AHU UOM Filter"
+                                >
+                                  <option value="">All UOMs</option>
+                                  {uoms.map((u) => (
+                                    <option key={u._id} value={u._id}>{u.uomCode}</option>
+                                  ))}
+                                </Select>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    placeholder="CMH"
+                                    value={lineFilters.cmh}
+                                    onChange={(e) => handleLineFilterChange(idx, 'cmh', e.target.value)}
+                                    className="text-xs bg-white"
+                                  />
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    placeholder="CFM"
+                                    value={lineFilters.cfm}
+                                    onChange={(e) => handleLineFilterChange(idx, 'cfm', e.target.value)}
+                                    className="text-xs bg-white"
+                                  />
+                                </div>
+                              </>
+                            )}
+
+                            {activeGroup === 'FILTER' && (
+                              <>
+                                <Select
+                                  value={lineFilters.filterGrade}
+                                  onChange={(e) => handleLineFilterChange(idx, 'filterGrade', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter Grade Filter"
+                                >
+                                  <option value="">All Grades</option>
+                                  {(filterMasterOptions.grades || []).map((g) => (
+                                    <option key={g._id} value={g._id}>
+                                      {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
+                                    </option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.constructionType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter Construction Filter"
+                                >
+                                  <option value="">All Construction</option>
+                                  {(filterMasterOptions.constructionTypes || ['BOX', 'FLANGE']).map((ct) => (
+                                    <option key={ct} value={ct}>{ct}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.moc}
+                                  onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter MOC Filter"
+                                >
+                                  <option value="">All MOC</option>
+                                  {(filterMasterOptions.mocOptions || []).map((m) => (
+                                    <option key={m} value={m}>{m}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.temperatureRange}
+                                  onChange={(e) => handleLineFilterChange(idx, 'temperatureRange', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter Temperature Filter"
+                                >
+                                  <option value="">All Temperatures</option>
+                                  {(filterMasterOptions.temperatureOptions || []).map((t) => (
+                                    <option key={t} value={t}>{t}</option>
+                                  ))}
+                                </Select>
+                              </>
+                            )}
+
+                            {activeGroup === 'COIL' && (
+                              <Select
+                                value={lineFilters.coilType}
+                                onChange={(e) => handleLineFilterChange(idx, 'coilType', e.target.value)}
+                                className="text-xs bg-white col-span-2"
+                                aria-label="Coil Type Filter"
+                              >
+                                <option value="">All Coil Types</option>
+                                {coilTypesList.map((ct) => (
+                                  <option key={ct._id || ct.code} value={ct._id || ct.code}>
+                                    {ct.name || ct.displayName || ct.code} ({ct.code})
+                                  </option>
+                                ))}
+                              </Select>
+                            )}
+
+                            {activeGroup === 'RAW_ITEM' && (
+                              <>
+                                <Select
+                                  value={lineFilters.itemCategory}
+                                  onChange={(e) => handleLineFilterChange(idx, 'itemCategory', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Raw Category Filter"
+                                >
+                                  <option value="">All Categories</option>
+                                  {rawMaterialOptions.categories.map((c) => (
+                                    <option key={c._id} value={c._id}>{c.categoryName}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.moc}
+                                  onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Raw MOC Filter"
+                                >
+                                  <option value="">All MOC</option>
+                                  {rawMaterialOptions.mocs.map((m) => (
+                                    <option key={m} value={m}>{m}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.uom}
+                                  onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Raw UOM Filter"
+                                >
+                                  <option value="">All UOMs</option>
+                                  {(filterMasterOptions.uoms || uoms).map((u) => (
+                                    <option key={u._id} value={u._id}>{u.uomCode}</option>
+                                  ))}
+                                </Select>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {isServiceQuotation && (
+                      <div className="bg-sky-50/70 border border-sky-200/80 rounded-lg px-3 py-2 text-[11px] text-sky-900 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">Service Quotation Workflow</span>
+                        <span className="text-sky-700">
+                          {selectedRequirementObj?.type === 'service' && selectedRequirementObj?.serviceDescription
+                            ? `Enquiry Service: ${selectedRequirementObj.serviceDescription}`
+                            : 'Enter service description, HSN, quantity, UOM, remarks, and manual rate.'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-12 gap-3 items-start">
+                      {/* Item Master / AHU Master Select (Hidden in Service Quotation) */}
+                      {!isServiceQuotation && (
+                        <div className="col-span-12 md:col-span-6 lg:col-span-4 space-y-2">
+                          <div>
+                            <label className="form-label text-[11px] font-medium text-slate-700">
+                              {activeGroup === 'AHU' ? 'AHU Master' : 'Item Master'}
+                            </label>
+                            {activeGroup === 'AHU' ? (
+                              <Select
+                                value={line.ahuId || ''}
+                                onChange={(e) => handleAhuSelect(idx, e.target.value)}
+                                className="w-full text-xs"
+                              >
+                                <option value="">Custom Item</option>
+                                {filteredOptions.map((ahu) => (
+                                  <option key={ahu._id} value={ahu._id}>
+                                    {ahu.name} {ahu.cmh ? `(${ahu.cmh} CMH)` : ''} - {getOptionLabel(AHU_TYPE_OPTIONS, ahu.ahuType)}
+                                  </option>
+                                ))}
+                                {line.ahuId && !filteredOptions.some((a) => String(a._id) === String(line.ahuId)) && (
+                                  <option value={line.ahuId}>
+                                    {line.dimensions?.ahuName || line.description || 'Selected AHU'}
+                                  </option>
+                                )}
+                              </Select>
+                            ) : (
+                              <Select
+                                value={line.item}
+                                onChange={(e) => handleItemSelect(idx, e.target.value)}
+                                className="w-full text-xs"
+                              >
+                                <option value="">Custom Item</option>
+                                {filteredOptions.map((it) => (
+                                  <option key={it._id} value={it._id}>
+                                    {it.itemName} ({it.itemCode})
+                                  </option>
+                                ))}
+                                {line.item && !filteredOptions.some((i) => String(i._id) === String(line.item)) && (
+                                  <option value={line.item}>
+                                    {line.description || 'Selected Item'}
+                                  </option>
+                                )}
+                              </Select>
+                            )}
+                          </div>
+
+                          {activeGroup === 'COIL' && selectedCoilDetails.length > 1 && (
+                            <div>
+                              <label className="form-label text-[10px] font-medium text-amber-800">
+                                Coil Classification / Specification
+                              </label>
+                              <Select
+                                value={line.coilDetailId || ''}
+                                onChange={(e) => handleCoilDetailSelect(idx, e.target.value)}
+                                className="w-full text-xs"
+                              >
+                                {selectedCoilDetails.map((cd) => (
+                                  <option key={cd._id} value={cd._id}>
+                                    {cd.coilType?.name || cd.coilType?.displayName || cd.coilType?.code}
+                                  </option>
+                                ))}
+                              </Select>
+                            </div>
                           )}
                         </div>
-                      </div>
+                      )}
 
-                      {isFiltersExpanded && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 pt-1.5 border-t border-slate-200/70">
+                      {/* Description */}
+                      <div className={isServiceQuotation ? 'col-span-12 md:col-span-8 lg:col-span-9' : 'col-span-12 md:col-span-6 lg:col-span-5'}>
+                        <label className="form-label text-[11px] font-medium text-slate-700">Description *</label>
                         <Input
                           type="text"
-                          placeholder={`Search ${activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw item' : activeGroup.toLowerCase()}...`}
-                          value={lineFilters.search}
-                          onChange={(e) => handleLineFilterChange(idx, 'search', e.target.value)}
-                          className="text-xs bg-white"
+                          placeholder={isServiceQuotation ? 'Service Description' : 'Item Description'}
+                          value={line.description}
+                          onChange={(e) => handleLineItemChange(idx, 'description', e.target.value)}
+                          className="w-full text-xs"
+                          required
                         />
-
-                        {activeGroup === 'AHU' && (
-                          <>
-                            <Select
-                              value={lineFilters.ahuType}
-                              onChange={(e) => handleLineFilterChange(idx, 'ahuType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU Type Filter"
-                            >
-                              <option value="">All AHU Types</option>
-                              {ahuTypeFilterOptions.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.constructionType}
-                              onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU Construction Filter"
-                            >
-                              <option value="">All Construction</option>
-                              {ahuConstructionFilterOptions.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.insulationType}
-                              onChange={(e) => handleLineFilterChange(idx, 'insulationType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU Insulation Filter"
-                            >
-                              <option value="">All Insulation</option>
-                              {ahuInsulationFilterOptions.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.uom}
-                              onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="AHU UOM Filter"
-                            >
-                              <option value="">All UOMs</option>
-                              {uoms.map((u) => (
-                                <option key={u._id} value={u._id}>{u.uomCode}</option>
-                              ))}
-                            </Select>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <Input
-                                type="number"
-                                min="0"
-                                placeholder="CMH"
-                                value={lineFilters.cmh}
-                                onChange={(e) => handleLineFilterChange(idx, 'cmh', e.target.value)}
-                                className="text-xs bg-white"
-                              />
-                              <Input
-                                type="number"
-                                min="0"
-                                placeholder="CFM"
-                                value={lineFilters.cfm}
-                                onChange={(e) => handleLineFilterChange(idx, 'cfm', e.target.value)}
-                                className="text-xs bg-white"
-                              />
-                            </div>
-                          </>
-                        )}
-
-                        {activeGroup === 'FILTER' && (
-                          <>
-                            <Select
-                              value={lineFilters.filterGrade}
-                              onChange={(e) => handleLineFilterChange(idx, 'filterGrade', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter Grade Filter"
-                            >
-                              <option value="">All Grades</option>
-                              {(filterMasterOptions.grades || []).map((g) => (
-                                <option key={g._id} value={g._id}>
-                                  {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
-                                </option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.constructionType}
-                              onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter Construction Filter"
-                            >
-                              <option value="">All Construction</option>
-                              {(filterMasterOptions.constructionTypes || ['BOX', 'FLANGE']).map((ct) => (
-                                <option key={ct} value={ct}>{ct}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.moc}
-                              onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter MOC Filter"
-                            >
-                              <option value="">All MOC</option>
-                              {(filterMasterOptions.mocOptions || []).map((m) => (
-                                <option key={m} value={m}>{m}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.temperatureRange}
-                              onChange={(e) => handleLineFilterChange(idx, 'temperatureRange', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Filter Temperature Filter"
-                            >
-                              <option value="">All Temperatures</option>
-                              {(filterMasterOptions.temperatureOptions || []).map((t) => (
-                                <option key={t} value={t}>{t}</option>
-                              ))}
-                            </Select>
-                          </>
-                        )}
-
-                        {activeGroup === 'COIL' && (
-                          <Select
-                            value={lineFilters.coilType}
-                            onChange={(e) => handleLineFilterChange(idx, 'coilType', e.target.value)}
-                            className="text-xs bg-white col-span-2"
-                            aria-label="Coil Type Filter"
-                          >
-                            <option value="">All Coil Types</option>
-                            {coilTypesList.map((ct) => (
-                              <option key={ct._id || ct.code} value={ct._id || ct.code}>
-                                {ct.name || ct.displayName || ct.code} ({ct.code})
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-
-                        {activeGroup === 'RAW_ITEM' && (
-                          <>
-                            <Select
-                              value={lineFilters.itemCategory}
-                              onChange={(e) => handleLineFilterChange(idx, 'itemCategory', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Raw Category Filter"
-                            >
-                              <option value="">All Categories</option>
-                              {rawMaterialOptions.categories.map((c) => (
-                                <option key={c._id} value={c._id}>{c.categoryName}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.moc}
-                              onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Raw MOC Filter"
-                            >
-                              <option value="">All MOC</option>
-                              {rawMaterialOptions.mocs.map((m) => (
-                                <option key={m} value={m}>{m}</option>
-                              ))}
-                            </Select>
-                            <Select
-                              value={lineFilters.uom}
-                              onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
-                              className="text-xs bg-white"
-                              aria-label="Raw UOM Filter"
-                            >
-                              <option value="">All UOMs</option>
-                              {(filterMasterOptions.uoms || uoms).map((u) => (
-                                <option key={u._id} value={u._id}>{u.uomCode}</option>
-                              ))}
-                            </Select>
-                          </>
-                        )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {isServiceQuotation && (
-                    <div className="bg-sky-50/70 border border-sky-200/80 rounded-lg px-3 py-2 text-[11px] text-sky-900 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">Service Quotation Workflow</span>
-                      <span className="text-sky-700">
-                        {selectedRequirementObj?.type === 'service' && selectedRequirementObj?.serviceDescription
-                          ? `Enquiry Service: ${selectedRequirementObj.serviceDescription}`
-                          : 'Enter service description, HSN, quantity, UOM, remarks, and manual rate.'}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-12 gap-3 items-start">
-                    {/* Item Master / AHU Master Select (Hidden in Service Quotation) */}
-                    {!isServiceQuotation && (
-                      <div className="col-span-12 md:col-span-6 lg:col-span-4 space-y-2">
-                        <div>
-                          <label className="form-label text-[11px] font-medium text-slate-700">
-                            {activeGroup === 'AHU' ? 'AHU Master' : 'Item Master'}
-                          </label>
-                          {activeGroup === 'AHU' ? (
-                            <Select
-                              value={line.ahuId || ''}
-                              onChange={(e) => handleAhuSelect(idx, e.target.value)}
-                              className="w-full text-xs"
-                            >
-                              <option value="">Custom Item</option>
-                              {filteredOptions.map((ahu) => (
-                                <option key={ahu._id} value={ahu._id}>
-                                  {ahu.name} {ahu.cmh ? `(${ahu.cmh} CMH)` : ''} - {getOptionLabel(AHU_TYPE_OPTIONS, ahu.ahuType)}
-                                </option>
-                              ))}
-                              {line.ahuId && !filteredOptions.some((a) => String(a._id) === String(line.ahuId)) && (
-                                <option value={line.ahuId}>
-                                  {line.dimensions?.ahuName || line.description || 'Selected AHU'}
-                                </option>
-                              )}
-                            </Select>
-                          ) : (
-                            <Select
-                              value={line.item}
-                              onChange={(e) => handleItemSelect(idx, e.target.value)}
-                              className="w-full text-xs"
-                            >
-                              <option value="">Custom Item</option>
-                              {filteredOptions.map((it) => (
-                                <option key={it._id} value={it._id}>
-                                  {it.itemName} ({it.itemCode})
-                                </option>
-                              ))}
-                              {line.item && !filteredOptions.some((i) => String(i._id) === String(line.item)) && (
-                                <option value={line.item}>
-                                  {line.description || 'Selected Item'}
-                                </option>
-                              )}
-                            </Select>
-                          )}
-                        </div>
-
-                        {activeGroup === 'COIL' && selectedCoilDetails.length > 1 && (
-                          <div>
-                            <label className="form-label text-[10px] font-medium text-amber-800">
-                              Coil Classification / Specification
-                            </label>
-                            <Select
-                              value={line.coilDetailId || ''}
-                              onChange={(e) => handleCoilDetailSelect(idx, e.target.value)}
-                              className="w-full text-xs"
-                            >
-                              {selectedCoilDetails.map((cd) => (
-                                <option key={cd._id} value={cd._id}>
-                                  {cd.coilType?.name || cd.coilType?.displayName || cd.coilType?.code}
-                                </option>
-                              ))}
-                            </Select>
-                          </div>
-                        )}
                       </div>
-                    )}
 
-                    {/* Description */}
-                    <div className={isServiceQuotation ? 'col-span-12 md:col-span-8 lg:col-span-9' : 'col-span-12 md:col-span-6 lg:col-span-5'}>
-                      <label className="form-label text-[11px] font-medium text-slate-700">Description *</label>
-                      <Input
-                        type="text"
-                        placeholder={isServiceQuotation ? 'Service Description' : 'Item Description'}
-                        value={line.description}
-                        onChange={(e) => handleLineItemChange(idx, 'description', e.target.value)}
-                        className="w-full text-xs"
-                        required
-                      />
-                    </div>
-
-                    {/* HSN Code */}
-                    <div className="col-span-12 sm:col-span-6 md:col-span-4 lg:col-span-3">
-                      <label className="form-label text-[11px] font-medium text-slate-700">HSN Code</label>
-                      <Input
-                        type="text"
-                        placeholder="HSN Code"
-                        value={line.hsnCode}
-                        onChange={(e) => handleLineItemChange(idx, 'hsnCode', e.target.value)}
-                        className="w-full text-xs font-mono"
-                      />
-                    </div>
-
-                    {/* Quantity */}
-                    <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
-                      <label className="form-label text-[11px] font-medium text-slate-700">Quantity *</label>
-                      <Input
-                        type="number"
-                        min="0.01"
-                        step="any"
-                        value={line.quantity}
-                        onChange={(e) => handleLineItemChange(idx, 'quantity', e.target.value)}
-                        className="w-full text-xs font-medium"
-                        required
-                      />
-                    </div>
-
-                    {/* UOM */}
-                    <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
-                      <label className="form-label text-[11px] font-medium text-slate-700">UOM *</label>
-                      <Select
-                        value={line.uom}
-                        onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
-                        className="w-full text-xs"
-                        required
-                      >
-                        <option value="">Select UOM</option>
-                        {uoms.map((u) => (
-                          <option key={u._id} value={u._id}>
-                            {u.uomCode}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-
-                    {/* Rate / Unit */}
-                    <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
-                      <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
-                        <span>Rate / Unit ({currencySymbol}) *</span>
-                      </label>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="any"
-                        placeholder="0.00"
-                        value={line.unitPrice === 0 || line.unitPrice === '0' ? '' : line.unitPrice}
-                        onChange={(e) => handleLineItemChange(idx, 'unitPrice', e.target.value)}
-                        className="font-bold text-slate-900 border-indigo-300 focus:border-indigo-500 focus:ring-indigo-200 text-sm bg-white"
-                        required
-                      />
-                      {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.item || line.dimensions?.ahuType || line.dimensions?.ahuCmh) && (
-                        <QuotationRateSuggestion
-                          matchType="AHU"
-                          customerId={formData.client}
-                          customerName={formData.clientName}
-                          itemId={line.item}
-                          ahuCmh={line.dimensions?.ahuCmh}
-                          ahuType={line.dimensions?.ahuType}
-                          ahuConstructionType={line.dimensions?.ahuConstructionType}
+                      {/* HSN Code */}
+                      <div className="col-span-12 sm:col-span-6 md:col-span-4 lg:col-span-3">
+                        <label className="form-label text-[11px] font-medium text-slate-700">HSN Code</label>
+                        <Input
+                          type="text"
+                          placeholder="HSN Code"
+                          value={line.hsnCode}
+                          onChange={(e) => handleLineItemChange(idx, 'hsnCode', e.target.value)}
+                          className="w-full text-xs font-mono"
                         />
-                      )}
-                      {!isServiceQuotation && activeGroup !== 'AHU' && formData.client && line.item && (
-                        <QuotationRateSuggestion
-                          customerId={formData.client}
-                          itemId={line.item}
-                          onSelectRate={(rate) => handleLineItemChange(idx, 'unitPrice', rate)}
+                      </div>
+
+                      {/* Quantity */}
+                      <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
+                        <label className="form-label text-[11px] font-medium text-slate-700">Quantity *</label>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={line.quantity}
+                          onChange={(e) => handleLineItemChange(idx, 'quantity', e.target.value)}
+                          className="w-full text-xs font-medium"
+                          required
                         />
-                      )}
-                    </div>
-
-                    {/* Item Remarks */}
-                    <div className="col-span-12 lg:col-span-4">
-                      <label className="form-label text-[11px] font-medium text-slate-700">Item Remarks / Specs</label>
-                      <Input
-                        type="text"
-                        placeholder="Remarks, Grade, Dims, Specs..."
-                        value={line.remarks}
-                        onChange={(e) => handleLineItemChange(idx, 'remarks', e.target.value)}
-                        className="w-full text-xs"
-                      />
-                    </div>
-
-                    {/* AHU Saved Technical Details Card */}
-                    {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.dimensions?.ahuType || line.dimensions?.ahuCmh || line.dimensions?.ahuConstructionType) && (
-                      <div className="col-span-12 bg-blue-50/50 border border-blue-200/80 rounded-lg p-3 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-semibold text-blue-900">
-                            <Wind size={14} className="text-blue-600 shrink-0" />
-                            <span>AHU Technical Details</span>
-                          </div>
-                          {line.dimensions?.ahuName && (
-                            <span className="text-[11px] font-medium text-blue-800">{line.dimensions.ahuName}</span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
-                          <div>
-                            <div className="text-slate-500">AHU Type</div>
-                            <div className="font-semibold text-slate-900">
-                              {line.dimensions?.ahuType ? getOptionLabel(AHU_TYPE_OPTIONS, line.dimensions.ahuType) : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500">Construction</div>
-                            <div className="font-semibold text-slate-900">
-                              {line.dimensions?.ahuConstructionType ? getOptionLabel(AHU_CONSTRUCTION_TYPE_OPTIONS, line.dimensions.ahuConstructionType) : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500">Insulation</div>
-                            <div className="font-semibold text-slate-900">
-                              {line.dimensions?.ahuInsulationType ? getOptionLabel(AHU_INSULATION_TYPE_OPTIONS, line.dimensions.ahuInsulationType) : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500">CMH (Match Spec)</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <Input
-                                type="number"
-                                min="0"
-                                step="any"
-                                placeholder="CMH"
-                                value={line.dimensions?.ahuCmh ?? ''}
-                                onChange={(e) => handleAhuCmhOverride(idx, e.target.value)}
-                                className="w-28 text-xs bg-white py-0.5 h-7"
-                              />
-                              {line.dimensions?.ahuCfm ? (
-                                <span className="text-[10px] text-slate-500">{line.dimensions.ahuCfm} CFM</span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-                        {(line.dimensions?.outerSkinSpecification || line.dimensions?.innerSkinSpecification || line.dimensions?.singleSkinSpecification) && (
-                          <div className="pt-1.5 border-t border-blue-200/70 flex flex-wrap gap-3 text-[11px] text-slate-700">
-                            {line.dimensions?.outerSkinSpecification && (
-                              <span>Outer Skin: <strong>{formatSkinSpecLabel(line.dimensions.outerSkinSpecification)}</strong></span>
-                            )}
-                            {line.dimensions?.innerSkinSpecification && (
-                              <span>Inner Skin: <strong>{formatSkinSpecLabel(line.dimensions.innerSkinSpecification)}</strong></span>
-                            )}
-                            {line.dimensions?.singleSkinSpecification && (
-                              <span>Skin: <strong>{formatSkinSpecLabel(line.dimensions.singleSkinSpecification)}</strong></span>
-                            )}
-                          </div>
-                        )}
-
-                        {lineAhuAssignments.isLoading && lineAhuAssignments.components.length === 0 && lineAhuAssignments.coils.length === 0 && (
-                          <div className="pt-1.5 border-t border-blue-200/70 text-[11px] text-blue-700">
-                            Loading assigned components &amp; coils...
-                          </div>
-                        )}
-
-                        {(lineAhuAssignments.components.length > 0 || lineAhuAssignments.coils.length > 0) && (
-                          <div className="pt-1.5 border-t border-blue-200/70 space-y-1.5">
-                            {[
-                              {
-                                key: 'components',
-                                title: 'Components',
-                                items: lineAhuAssignments.components,
-                                expanded: Boolean(line.ahuComponentsExpanded),
-                                flagName: 'ahuComponentsExpanded',
-                              },
-                              {
-                                key: 'coils',
-                                title: 'Coils',
-                                items: lineAhuAssignments.coils,
-                                expanded: Boolean(line.ahuCoilsExpanded),
-                                flagName: 'ahuCoilsExpanded',
-                              },
-                            ]
-                              .filter((sec) => sec.items.length > 0)
-                              .map((sec) => (
-                                <div key={sec.key} className="rounded-md border border-blue-200/80 bg-white/80 overflow-hidden">
-                                  <button
-                                    type="button"
-                                    aria-expanded={sec.expanded}
-                                    onClick={() => handleToggleLineFlag(idx, sec.flagName)}
-                                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-blue-50/60 transition-colors cursor-pointer"
-                                  >
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      {sec.expanded ? (
-                                        <ChevronUp size={13} className="text-blue-700 shrink-0" />
-                                      ) : (
-                                        <ChevronDown size={13} className="text-blue-700 shrink-0" />
-                                      )}
-                                      <span className="text-[11px] font-semibold text-slate-800 shrink-0">
-                                        {`${sec.title} (${sec.items.length})`}
-                                      </span>
-                                      {!sec.expanded && (
-                                        <span className="text-[11px] text-slate-600 truncate">
-                                          — {sec.items.map((it) => it.name).join(', ')}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <span className="text-[10px] font-medium text-blue-700 shrink-0">
-                                      {sec.expanded ? 'Hide' : 'Details'}
-                                    </span>
-                                  </button>
-
-                                  {sec.expanded && (
-                                    <div className="px-2.5 pb-2.5 pt-1.5 border-t border-blue-100 space-y-2 bg-white">
-                                      {sec.items.map((entry) => (
-                                        <div
-                                          key={entry.key}
-                                          className="p-2 rounded border border-slate-200/90 bg-slate-50/70 space-y-1"
-                                        >
-                                          <div className="flex items-center justify-between gap-2">
-                                            <span className="text-[11px] font-semibold text-slate-900">
-                                              {entry.name}
-                                            </span>
-                                            {entry.code && (
-                                              <span className="text-[10px] font-mono text-slate-500">
-                                                {entry.code}
-                                              </span>
-                                            )}
-                                          </div>
-                                          {entry.details.length > 0 ? (
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-[11px]">
-                                              {entry.details.map((d) => (
-                                                <div key={d.label}>
-                                                  <span className="text-slate-500 block text-[10px]">{d.label}</span>
-                                                  <strong className="text-slate-900 font-semibold break-words">
-                                                    {d.value}
-                                                  </strong>
-                                                </div>
-                                              ))}
-                                            </div>
-                                          ) : (
-                                            <div className="text-[10px] text-slate-500 italic">
-                                              No basic details configured.
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              ))}
-                          </div>
-                        )}
                       </div>
-                    )}
 
-                    {/* Coil Technical Details Card */}
-                    {!isServiceQuotation && activeGroup === 'COIL' && (line.dimensions?.coilTypeCode || line.dimensions?.make || line.dimensions?.tubeMaterial) && (
-                      <div className="col-span-12 bg-amber-50/50 border border-amber-200/80 rounded-lg p-3 space-y-2 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-semibold text-amber-900">
-                            <Layers size={14} className="text-amber-600 shrink-0" />
-                            <span>Coil Technical Specifications</span>
-                          </div>
-                          {line.dimensions?.coilTypeName && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
-                              {line.dimensions.coilTypeName}
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                          {line.dimensions?.make && (
-                            <div><span className="text-slate-500">Make:</span> <strong className="text-slate-900">{line.dimensions.make}</strong></div>
-                          )}
-                          {(line.dimensions?.coilSizeMm || line.dimensions?.coilSizeInch) && (
-                            <div><span className="text-slate-500">Size:</span> <strong className="text-slate-900">{line.dimensions.coilSizeMm || `${line.dimensions.coilSizeInch}"`}</strong></div>
-                          )}
-                          {line.dimensions?.noOfFin && (
-                            <div><span className="text-slate-500">No. of Fin:</span> <strong className="text-slate-900">{line.dimensions.noOfFin}</strong></div>
-                          )}
-                          {line.dimensions?.tubeExpansion && (
-                            <div><span className="text-slate-500">Tube Expansion:</span> <strong className="text-slate-900">{line.dimensions.tubeExpansion}</strong></div>
-                          )}
-                          {line.dimensions?.tubeMaterial && (
-                            <div><span className="text-slate-500">Tube Material:</span> <strong className="text-slate-900">{line.dimensions.tubeMaterial}</strong></div>
-                          )}
-                          {line.dimensions?.finMaterial && (
-                            <div><span className="text-slate-500">Fin Material:</span> <strong className="text-slate-900">{line.dimensions.finMaterial}</strong></div>
-                          )}
-                          {line.dimensions?.tubeDia && (
-                            <div><span className="text-slate-500">Tube Dia:</span> <strong className="text-slate-900">{line.dimensions.tubeDia}</strong></div>
-                          )}
-                          {line.dimensions?.coilTesting && (
-                            <div><span className="text-slate-500">Coil Testing:</span> <strong className="text-slate-900">{line.dimensions.coilTesting}</strong></div>
-                          )}
-                        </div>
+                      {/* UOM */}
+                      <div className="col-span-6 sm:col-span-3 md:col-span-3 lg:col-span-2">
+                        <label className="form-label text-[11px] font-medium text-slate-700">UOM *</label>
+                        <Select
+                          value={line.uom}
+                          onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
+                          className="w-full text-xs"
+                          required
+                        >
+                          <option value="">Select UOM</option>
+                          {uoms.map((u) => (
+                            <option key={u._id} value={u._id}>
+                              {u.uomCode}
+                            </option>
+                          ))}
+                        </Select>
                       </div>
-                    )}
 
-                    {/* Engineering Dimensions Snapshot (Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && line.dimensions && (line.dimensions.bodyWidth || line.dimensions.width) && (
-                      <div className="col-span-12 bg-blue-50/70 p-2.5 rounded-lg border border-blue-200/90 flex flex-wrap items-center gap-3 text-xs">
-                        <div className="flex items-center space-x-1.5 font-semibold text-blue-900">
-                          <Maximize2 size={13} className="text-blue-600 shrink-0" />
-                          <span>Dimensions:</span>
-                        </div>
-                        <div className="flex items-center space-x-1">
-                          <span className="text-slate-600 font-medium">BOX Size:</span>
-                          <span className="font-mono font-bold text-slate-900 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                            {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                          </span>
-                        </div>
-                        {line.constructionType === 'FLANGE' ? (
-                          <>
-                            <div className="flex items-center space-x-1">
-                              <span className="text-blue-700 font-medium">Overall Flange:</span>
-                              <span className="font-mono font-bold text-blue-950 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                                {line.dimensions.overallFlangeWidth || line.dimensions.flangeWidth || ((Number(line.dimensions.bodyWidth || line.dimensions.width) || 0) + 60)} × {line.dimensions.overallFlangeHeight || line.dimensions.flangeHeight || ((Number(line.dimensions.bodyHeight || line.dimensions.height) || 0) + 60)} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                              </span>
-                            </div>
-                            <span className="text-[10px] text-blue-600 font-medium bg-blue-100/80 px-1.5 py-0.5 rounded">
-                              +60 mm Flange Applied
-                            </span>
-                          </>
-                        ) : (
-                          <div className="flex items-center space-x-1">
-                            <span className="text-slate-600 font-medium">Overall Size:</span>
-                            <span className="font-mono font-bold text-slate-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                              {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                            </span>
-                            <span className="text-[10px] text-slate-500 font-normal">
-                              (Equal to BOX, no flange)
-                            </span>
-                          </div>
-                        )}
-                        {(line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode) && (
-                          <div className="flex items-center space-x-1 ml-auto text-[11px] text-slate-600">
-                            <span>Flange Design:</span>
-                            <span className="font-semibold text-slate-800">
-                              {line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Airflow / CFM Calculator Bar (Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && (
-                    <div className="col-span-12 bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80 grid grid-cols-12 gap-3 items-center mt-1">
-                      <div className="col-span-12 sm:col-span-4 lg:col-span-4 flex items-center space-x-1.5 text-xs font-semibold text-slate-800">
-                        <Calculator size={14} className="text-indigo-600 shrink-0" />
-                        <span>Airflow CFM Calculator</span>
-                      </div>
-                      <div className="col-span-6 sm:col-span-4 lg:col-span-4">
-                        <label className="form-label text-[10px] font-medium text-slate-600">Face Velocity (FPM) *</label>
+                      {/* Rate / Unit */}
+                      <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
+                        <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
+                          <span>Rate / Unit ({currencySymbol}) *</span>
+                        </label>
                         <Input
                           type="number"
                           min="0"
-                          placeholder="e.g. 500"
-                          value={line.faceVelocity || line.dimensions?.faceVelocity || ''}
-                          onChange={(e) => handleFaceVelocityChange(idx, e.target.value)}
-                          className="w-full text-xs bg-white font-medium"
+                          step="any"
+                          placeholder="0.00"
+                          value={line.unitPrice === 0 || line.unitPrice === '0' ? '' : line.unitPrice}
+                          onChange={(e) => handleLineItemChange(idx, 'unitPrice', e.target.value)}
+                          className="font-bold text-slate-900 border-indigo-300 focus:border-indigo-500 focus:ring-indigo-200 text-sm bg-white"
+                          required
                         />
-                      </div>
-                      <div className="col-span-6 sm:col-span-4 lg:col-span-4">
-                        <label className="form-label text-[10px] font-medium text-slate-600">Calculated Airflow (CFM)</label>
-                        <div className="h-8 px-2.5 bg-indigo-50/80 border border-indigo-200 rounded-md flex items-center justify-between font-mono font-bold text-indigo-950 text-xs">
-                          <span>{calculateLineCFM(line) || line.dimensions?.cfm || 0} CFM</span>
-                          <span className="text-[10px] font-normal text-indigo-600">H(ft) × W(ft) × FPM</span>
-                        </div>
-                      </div>
-                    </div>
-                    )}
-
-                    {/* Protection Guard Add-on Option (Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && (
-                    <div className={`col-span-12 rounded-xl border p-3 transition-all ${
-                      line.guard?.hasGuard 
-                        ? 'bg-blue-50/70 border-blue-200 shadow-2xs' 
-                        : 'bg-slate-50/60 border-slate-200/80 hover:border-slate-300'
-                    }`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(line.guard?.hasGuard)}
-                            onChange={(e) => handleGuardToggle(idx, e.target.checked)}
-                            className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                        {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.item || line.dimensions?.ahuType || line.dimensions?.ahuCmh) && (
+                          <QuotationRateSuggestion
+                            matchType="AHU"
+                            customerId={formData.client}
+                            customerName={formData.clientName}
+                            itemId={line.item}
+                            ahuCmh={line.dimensions?.ahuCmh}
+                            ahuType={line.dimensions?.ahuType}
+                            ahuConstructionType={line.dimensions?.ahuConstructionType}
                           />
-                          <div className="flex items-center gap-1.5">
-                            <Shield size={15} className={line.guard?.hasGuard ? 'text-blue-600' : 'text-slate-400'} />
-                            <span className="text-xs font-bold text-slate-800">
-                              Protection Guard (Add-on Option)
-                            </span>
-                          </div>
-                        </label>
-
-                        {line.guard?.hasGuard ? (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-900 border border-blue-200">
-                            <Shield size={12} className="text-blue-700" />
-                            <span>Guard: <strong className="font-bold">{line.guard.material || 'SS304'}</strong> • {line.guard.sides || 'One side'}</span>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 font-medium italic">
-                            Click checkbox to add Guard (SS304 / Alu, One side / Both side)
-                          </span>
+                        )}
+                        {!isServiceQuotation && activeGroup !== 'AHU' && formData.client && line.item && (
+                          <QuotationRateSuggestion
+                            customerId={formData.client}
+                            itemId={line.item}
+                            onSelectRate={(rate) => handleLineItemChange(idx, 'unitPrice', rate)}
+                          />
                         )}
                       </div>
 
-                      {/* Revealed options when Guard option is checked */}
-                      {line.guard?.hasGuard && (
-                        <div className="mt-3 pt-3 border-t border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          {/* Option 1: Material (SS304 / Alu) */}
-                          <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                              <span className="text-[11px] font-bold text-slate-700">
-                                1. Guard Material
-                              </span>
-                              <span className="text-[10px] text-slate-400">
-                                Selected: <strong className="text-blue-700">{line.guard.material || 'SS304'}</strong>
-                              </span>
+                      {/* Item Remarks */}
+                      <div className="col-span-12 lg:col-span-4">
+                        <label className="form-label text-[11px] font-medium text-slate-700">Item Remarks / Specs</label>
+                        <Input
+                          type="text"
+                          placeholder="Remarks, Grade, Dims, Specs..."
+                          value={line.remarks}
+                          onChange={(e) => handleLineItemChange(idx, 'remarks', e.target.value)}
+                          className="w-full text-xs"
+                        />
+                      </div>
+
+                      {/* AHU Saved Technical Details Card */}
+                      {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.dimensions?.ahuType || line.dimensions?.ahuCmh || line.dimensions?.ahuConstructionType) && (
+                        <div className="col-span-12 bg-blue-50/50 border border-blue-200/80 rounded-lg p-3 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-semibold text-blue-900">
+                              <Wind size={14} className="text-blue-600 shrink-0" />
+                              <span>AHU Technical Details</span>
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              {['SS304', 'Alu'].map((mat) => {
-                                const isSelected = (line.guard.material || 'SS304') === mat;
-                                return (
-                                  <button
-                                    key={mat}
-                                    type="button"
-                                    onClick={() => handleGuardChange(idx, 'material', mat)}
-                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${
-                                      isSelected
-                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <span>{mat === 'SS304' ? 'SS304' : 'Alu'}</span>
-                                  </button>
-                                );
-                              })}
+                            {line.dimensions?.ahuName && (
+                              <span className="text-[11px] font-medium text-blue-800">{line.dimensions.ahuName}</span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
+                            <div>
+                              <div className="text-slate-500">AHU Type</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuType ? getOptionLabel(AHU_TYPE_OPTIONS, line.dimensions.ahuType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Construction</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuConstructionType ? getOptionLabel(AHU_CONSTRUCTION_TYPE_OPTIONS, line.dimensions.ahuConstructionType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Insulation</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuInsulationType ? getOptionLabel(AHU_INSULATION_TYPE_OPTIONS, line.dimensions.ahuInsulationType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">CMH (Match Spec)</div>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  placeholder="CMH"
+                                  value={line.dimensions?.ahuCmh ?? ''}
+                                  onChange={(e) => handleAhuCmhOverride(idx, e.target.value)}
+                                  className="w-28 text-xs bg-white py-0.5 h-7"
+                                />
+                                {line.dimensions?.ahuCfm ? (
+                                  <span className="text-[10px] text-slate-500">{line.dimensions.ahuCfm} CFM</span>
+                                ) : null}
+                              </div>
                             </div>
                           </div>
+                          {(line.dimensions?.outerSkinSpecification || line.dimensions?.innerSkinSpecification || line.dimensions?.singleSkinSpecification) && (
+                            <div className="pt-1.5 border-t border-blue-200/70 flex flex-wrap gap-3 text-[11px] text-slate-700">
+                              {line.dimensions?.outerSkinSpecification && (
+                                <span>Outer Skin: <strong>{formatSkinSpecLabel(line.dimensions.outerSkinSpecification)}</strong></span>
+                              )}
+                              {line.dimensions?.innerSkinSpecification && (
+                                <span>Inner Skin: <strong>{formatSkinSpecLabel(line.dimensions.innerSkinSpecification)}</strong></span>
+                              )}
+                              {line.dimensions?.singleSkinSpecification && (
+                                <span>Skin: <strong>{formatSkinSpecLabel(line.dimensions.singleSkinSpecification)}</strong></span>
+                              )}
+                            </div>
+                          )}
 
-                          {/* Option 2: Sides (One side / Both side) */}
-                          <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                              <span className="text-[11px] font-bold text-slate-700">
-                                2. Guard Placement
+                          {lineAhuAssignments.isLoading && lineAhuAssignments.components.length === 0 && lineAhuAssignments.coils.length === 0 && (
+                            <div className="pt-1.5 border-t border-blue-200/70 text-[11px] text-blue-700">
+                              Loading assigned components &amp; coils...
+                            </div>
+                          )}
+
+                          {(lineAhuAssignments.components.length > 0 || lineAhuAssignments.coils.length > 0) && (
+                            <div className="pt-1.5 border-t border-blue-200/70 space-y-1.5">
+                              {[
+                                {
+                                  key: 'components',
+                                  title: 'Components',
+                                  items: lineAhuAssignments.components,
+                                  expanded: Boolean(line.ahuComponentsExpanded),
+                                  flagName: 'ahuComponentsExpanded',
+                                },
+                                {
+                                  key: 'coils',
+                                  title: 'Coils',
+                                  items: lineAhuAssignments.coils,
+                                  expanded: Boolean(line.ahuCoilsExpanded),
+                                  flagName: 'ahuCoilsExpanded',
+                                },
+                              ]
+                                .filter((sec) => sec.items.length > 0)
+                                .map((sec) => (
+                                  <div key={sec.key} className="rounded-md border border-blue-200/80 bg-white/80 overflow-hidden">
+                                    <button
+                                      type="button"
+                                      aria-expanded={sec.expanded}
+                                      onClick={() => handleToggleLineFlag(idx, sec.flagName)}
+                                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-blue-50/60 transition-colors cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {sec.expanded ? (
+                                          <ChevronUp size={13} className="text-blue-700 shrink-0" />
+                                        ) : (
+                                          <ChevronDown size={13} className="text-blue-700 shrink-0" />
+                                        )}
+                                        <span className="text-[11px] font-semibold text-slate-800 shrink-0">
+                                          {`${sec.title} (${sec.items.length})`}
+                                        </span>
+                                        {!sec.expanded && (
+                                          <span className="text-[11px] text-slate-600 truncate">
+                                            — {sec.items.map((it) => it.name).join(', ')}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[10px] font-medium text-blue-700 shrink-0">
+                                        {sec.expanded ? 'Hide' : 'Details'}
+                                      </span>
+                                    </button>
+
+                                    {sec.expanded && (
+                                      <div className="px-2.5 pb-2.5 pt-1.5 border-t border-blue-100 space-y-2 bg-white">
+                                        {sec.items.map((entry) => (
+                                          <div
+                                            key={entry.key}
+                                            className="p-2 rounded border border-slate-200/90 bg-slate-50/70 space-y-1"
+                                          >
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="text-[11px] font-semibold text-slate-900">
+                                                {entry.name}
+                                              </span>
+                                              {entry.code && (
+                                                <span className="text-[10px] font-mono text-slate-500">
+                                                  {entry.code}
+                                                </span>
+                                              )}
+                                            </div>
+                                            {entry.details.length > 0 ? (
+                                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-[11px]">
+                                                {entry.details.map((d) => (
+                                                  <div key={d.label}>
+                                                    <span className="text-slate-500 block text-[10px]">{d.label}</span>
+                                                    <strong className="text-slate-900 font-semibold break-words">
+                                                      {d.value}
+                                                    </strong>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            ) : (
+                                              <div className="text-[10px] text-slate-500 italic">
+                                                No basic details configured.
+                                              </div>
+                                            )}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Coil Technical Details Card */}
+                      {!isServiceQuotation && activeGroup === 'COIL' && (line.dimensions?.coilTypeCode || line.dimensions?.make || line.dimensions?.tubeMaterial) && (
+                        <div className="col-span-12 bg-amber-50/50 border border-amber-200/80 rounded-lg p-3 space-y-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                              <Layers size={14} className="text-amber-600 shrink-0" />
+                              <span>Coil Technical Specifications</span>
+                            </div>
+                            {line.dimensions?.coilTypeName && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                                {line.dimensions.coilTypeName}
                               </span>
-                              <span className="text-[10px] text-slate-400">
-                                Selected: <strong className="text-blue-700">{line.guard.sides || 'One side'}</strong>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            {line.dimensions?.make && (
+                              <div><span className="text-slate-500">Make:</span> <strong className="text-slate-900">{line.dimensions.make}</strong></div>
+                            )}
+                            {(line.dimensions?.coilSizeMm || line.dimensions?.coilSizeInch) && (
+                              <div><span className="text-slate-500">Size:</span> <strong className="text-slate-900">{line.dimensions.coilSizeMm || `${line.dimensions.coilSizeInch}"`}</strong></div>
+                            )}
+                            {line.dimensions?.noOfFin && (
+                              <div><span className="text-slate-500">No. of Fin:</span> <strong className="text-slate-900">{line.dimensions.noOfFin}</strong></div>
+                            )}
+                            {line.dimensions?.tubeExpansion && (
+                              <div><span className="text-slate-500">Tube Expansion:</span> <strong className="text-slate-900">{line.dimensions.tubeExpansion}</strong></div>
+                            )}
+                            {line.dimensions?.tubeMaterial && (
+                              <div><span className="text-slate-500">Tube Material:</span> <strong className="text-slate-900">{line.dimensions.tubeMaterial}</strong></div>
+                            )}
+                            {line.dimensions?.finMaterial && (
+                              <div><span className="text-slate-500">Fin Material:</span> <strong className="text-slate-900">{line.dimensions.finMaterial}</strong></div>
+                            )}
+                            {line.dimensions?.tubeDia && (
+                              <div><span className="text-slate-500">Tube Dia:</span> <strong className="text-slate-900">{line.dimensions.tubeDia}</strong></div>
+                            )}
+                            {line.dimensions?.coilTesting && (
+                              <div><span className="text-slate-500">Coil Testing:</span> <strong className="text-slate-900">{line.dimensions.coilTesting}</strong></div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Engineering Dimensions Snapshot (Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && line.dimensions && (line.dimensions.bodyWidth || line.dimensions.width) && (
+                        <div className="col-span-12 bg-blue-50/70 p-2.5 rounded-lg border border-blue-200/90 flex flex-wrap items-center gap-3 text-xs">
+                          <div className="flex items-center space-x-1.5 font-semibold text-blue-900">
+                            <Maximize2 size={13} className="text-blue-600 shrink-0" />
+                            <span>Dimensions:</span>
+                          </div>
+                          <div className="flex items-center space-x-1">
+                            <span className="text-slate-600 font-medium">BOX Size:</span>
+                            <span className="font-mono font-bold text-slate-900 bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                              {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                            </span>
+                          </div>
+                          {line.constructionType === 'FLANGE' ? (
+                            <>
+                              <div className="flex items-center space-x-1">
+                                <span className="text-blue-700 font-medium">Overall Flange:</span>
+                                <span className="font-mono font-bold text-blue-950 bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                                  {line.dimensions.overallFlangeWidth || line.dimensions.flangeWidth || ((Number(line.dimensions.bodyWidth || line.dimensions.width) || 0) + 60)} × {line.dimensions.overallFlangeHeight || line.dimensions.flangeHeight || ((Number(line.dimensions.bodyHeight || line.dimensions.height) || 0) + 60)} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-blue-600 font-medium bg-blue-100/80 px-1.5 py-0.5 rounded">
+                                +60 mm Flange Applied
+                              </span>
+                            </>
+                          ) : (
+                            <div className="flex items-center space-x-1">
+                              <span className="text-slate-600 font-medium">Overall Size:</span>
+                              <span className="font-mono font-bold text-slate-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                              </span>
+                              <span className="text-[10px] text-slate-500 font-normal">
+                                (Equal to BOX, no flange)
                               </span>
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              {['One side', 'Both side'].map((side) => {
-                                const isSelected = (line.guard.sides || 'One side') === side;
-                                return (
-                                  <button
-                                    key={side}
-                                    type="button"
-                                    onClick={() => handleGuardChange(idx, 'sides', side)}
-                                    className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${
-                                      isSelected
-                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <span>{side}</span>
-                                  </button>
-                                );
-                              })}
+                          )}
+                          {(line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode) && (
+                            <div className="flex items-center space-x-1 ml-auto text-[11px] text-slate-600">
+                              <span>Flange Design:</span>
+                              <span className="font-semibold text-slate-800">
+                                {line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Airflow / CFM Calculator Bar (Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && (
+                        <div className="col-span-12 bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80 grid grid-cols-12 gap-3 items-center mt-1">
+                          <div className="col-span-12 sm:col-span-4 lg:col-span-4 flex items-center space-x-1.5 text-xs font-semibold text-slate-800">
+                            <Calculator size={14} className="text-indigo-600 shrink-0" />
+                            <span>Airflow CFM Calculator</span>
+                          </div>
+                          <div className="col-span-6 sm:col-span-4 lg:col-span-4">
+                            <label className="form-label text-[10px] font-medium text-slate-600">Face Velocity (FPM) *</label>
+                            <Input
+                              type="number"
+                              min="0"
+                              placeholder="e.g. 500"
+                              value={line.faceVelocity || line.dimensions?.faceVelocity || ''}
+                              onChange={(e) => handleFaceVelocityChange(idx, e.target.value)}
+                              className="w-full text-xs bg-white font-medium"
+                            />
+                          </div>
+                          <div className="col-span-6 sm:col-span-4 lg:col-span-4">
+                            <label className="form-label text-[10px] font-medium text-slate-600">Calculated Airflow (CFM)</label>
+                            <div className="h-8 px-2.5 bg-indigo-50/80 border border-indigo-200 rounded-md flex items-center justify-between font-mono font-bold text-indigo-950 text-xs">
+                              <span>{calculateLineCFM(line) || line.dimensions?.cfm || 0} CFM</span>
+                              <span className="text-[10px] font-normal text-indigo-600">H(ft) × W(ft) × FPM</span>
                             </div>
                           </div>
                         </div>
                       )}
-                    </div>
-                    )}
 
-                    {/* Engineering Drawing Assignment (Drawing Master - Filter Group Only) */}
-                    {!isServiceQuotation && activeGroup === 'FILTER' && (
-                    <div className="col-span-12 mt-1">
-                      <DrawingSelector
-                        filterGradeId={line.filterGrade}
-                        filterGradeName={line.filterGradeName}
-                        constructionType={line.constructionType || line.item?.constructionType || ''}
-                        value={line.drawing}
-                        drawingSnapshot={line.drawingSnapshot}
-                        onChange={(drawingId, snapshot) => {
-                          setLineItems((prev) => {
-                            const next = [...prev];
-                            next[idx] = {
-                              ...next[idx],
-                              drawing: drawingId,
-                              drawingSnapshot: snapshot,
-                            };
-                            return next;
-                          });
-                        }}
-                        compact={false}
-                        label="Item Catalog Drawing (Drawing Master)"
-                      />
-                    </div>
-                    )}
-                  </div>
+                      {/* Protection Guard Add-on Option (Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && (
+                        <div className={`col-span-12 rounded-xl border p-3 transition-all ${line.guard?.hasGuard
+                            ? 'bg-blue-50/70 border-blue-200 shadow-2xs'
+                            : 'bg-slate-50/60 border-slate-200/80 hover:border-slate-300'
+                          }`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(line.guard?.hasGuard)}
+                                onChange={(e) => handleGuardToggle(idx, e.target.checked)}
+                                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <Shield size={15} className={line.guard?.hasGuard ? 'text-blue-600' : 'text-slate-400'} />
+                                <span className="text-xs font-bold text-slate-800">
+                                  Protection Guard (Add-on Option)
+                                </span>
+                              </div>
+                            </label>
 
-                  {/* Computed Line Total Footer */}
-                  <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between bg-emerald-50/60 -mx-4 -mb-4 px-4 py-2 rounded-b-xl">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                      Computed Line Total
-                    </span>
-                    <div className="flex items-center space-x-1.5">
-                      <span className="text-xs text-emerald-700">Line Total:</span>
-                      <span className="text-sm font-bold text-emerald-950 font-mono">
-                        {currencySymbol}{((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            {line.guard?.hasGuard ? (
+                              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-900 border border-blue-200">
+                                <Shield size={12} className="text-blue-700" />
+                                <span>Guard: <strong className="font-bold">{line.guard.material || 'SS304'}</strong> • {line.guard.sides || 'One side'}</span>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 font-medium italic">
+                                Click checkbox to add Guard (SS304 / Alu, One side / Both side)
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Revealed options when Guard option is checked */}
+                          {line.guard?.hasGuard && (
+                            <div className="mt-3 pt-3 border-t border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                              {/* Option 1: Material (SS304 / Alu) */}
+                              <div>
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <span className="text-[11px] font-bold text-slate-700">
+                                    1. Guard Material
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">
+                                    Selected: <strong className="text-blue-700">{line.guard.material || 'SS304'}</strong>
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {['SS304', 'Alu'].map((mat) => {
+                                    const isSelected = (line.guard.material || 'SS304') === mat;
+                                    return (
+                                      <button
+                                        key={mat}
+                                        type="button"
+                                        onClick={() => handleGuardChange(idx, 'material', mat)}
+                                        className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
+                                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                      >
+                                        <span>{mat === 'SS304' ? 'SS304' : 'Alu'}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Option 2: Sides (One side / Both side) */}
+                              <div>
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <span className="text-[11px] font-bold text-slate-700">
+                                    2. Guard Placement
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">
+                                    Selected: <strong className="text-blue-700">{line.guard.sides || 'One side'}</strong>
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {['One side', 'Both side'].map((side) => {
+                                    const isSelected = (line.guard.sides || 'One side') === side;
+                                    return (
+                                      <button
+                                        key={side}
+                                        type="button"
+                                        onClick={() => handleGuardChange(idx, 'sides', side)}
+                                        className={`py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${isSelected
+                                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                      >
+                                        <span>{side}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Engineering Drawing Assignment (Drawing Master - Filter Group Only) */}
+                      {!isServiceQuotation && activeGroup === 'FILTER' && (
+                        <div className="col-span-12 mt-1">
+                          <DrawingSelector
+                            filterGradeId={line.filterGrade}
+                            filterGradeName={line.filterGradeName}
+                            constructionType={line.constructionType || line.item?.constructionType || ''}
+                            value={line.drawing}
+                            drawingSnapshot={line.drawingSnapshot}
+                            onChange={(drawingId, snapshot) => {
+                              setLineItems((prev) => {
+                                const next = [...prev];
+                                next[idx] = {
+                                  ...next[idx],
+                                  drawing: drawingId,
+                                  drawingSnapshot: snapshot,
+                                };
+                                return next;
+                              });
+                            }}
+                            compact={false}
+                            label="Item Catalog Drawing (Drawing Master)"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Computed Line Total Footer */}
+                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between bg-emerald-50/60 -mx-4 -mb-4 px-4 py-2 rounded-b-xl">
+                      <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+                        Computed Line Total
                       </span>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="text-xs text-emerald-700">Line Total:</span>
+                        <span className="text-sm font-bold text-emerald-950 font-mono">
+                          {currencySymbol}{((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
                 );
               })}
             </div>
           </div>
+          )}
+
+          {/* Section 2B: Spare Part Quotation Items */}
+          {activeCategory === 'spare' && (
+            <SparePartQuotationSection
+              rawMaterials={rawMaterialCatalogItems}
+              sparePartItems={sparePartItems}
+              setSparePartItems={setSparePartItems}
+              uoms={uoms}
+              currencySymbol={currencySymbol}
+              sanitizeNumberInput={sanitizeNumberInput}
+            />
+          )}
+
+          {/* Section 2C: Service Quotation Items */}
+          {activeCategory === 'service' && (
+            <ServiceQuotationSection
+              serviceItems={serviceItems}
+              setServiceItems={setServiceItems}
+              currencySymbol={currencySymbol}
+              sanitizeNumberInput={sanitizeNumberInput}
+            />
+          )}
 
           {/* Section 3: Commercial Adjustments & Tax Calculations */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4">
@@ -3341,32 +3719,36 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 )}
               </div>
 
-              <div>
-                <label className="form-label">Tax Name</label>
-                <Input
-                  type="text"
-                  placeholder="e.g. GST, IGST"
-                  value={formData.taxName}
-                  onChange={(e) => setFormData({ ...formData, taxName: e.target.value })}
-                />
-              </div>
+              {isGstApplicableForQuotation(formData.quotationType) && (
+                <div>
+                  <label className="form-label">Tax Name</label>
+                  <Input
+                    type="text"
+                    placeholder="e.g. GST, IGST"
+                    value={formData.taxName}
+                    onChange={(e) => setFormData({ ...formData, taxName: e.target.value })}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center mt-2">
-              <div className="lg:col-span-1">
-                <label className="form-label">Tax Rate (%)</label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="e.g. 18"
-                  value={formData.taxRate === 0 || formData.taxRate === '0' ? '' : formData.taxRate}
-                  onChange={(e) => setFormData({ ...formData, taxRate: sanitizeNumberInput(e.target.value) })}
-                />
-              </div>
+              {isGstApplicableForQuotation(formData.quotationType) && (
+                <div className="lg:col-span-1">
+                  <label className="form-label">Tax Rate (%)</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="e.g. 5, 12, 18, 28"
+                    value={formData.taxRate === '' || formData.taxRate === null || formData.taxRate === undefined ? '' : formData.taxRate}
+                    onChange={(e) => setFormData({ ...formData, taxRate: sanitizeNumberInput(e.target.value) })}
+                  />
+                </div>
+              )}
 
               {/* Real-time calculated Commercial Summary Box */}
-              <div className="lg:col-span-2 grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+              <div className={`${isGstApplicableForQuotation(formData.quotationType) ? 'lg:col-span-2 grid-cols-2 md:grid-cols-5' : 'lg:col-span-3 grid-cols-3'} grid gap-2 text-xs`}>
                 <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-slate-500 text-[10px] block font-medium">Subtotal:</span>
                   <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
@@ -3375,14 +3757,18 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   <span className="text-amber-700 text-[10px] block font-medium">Discount:</span>
                   <div className="text-xs font-bold text-amber-900 mt-0.5">-{currencySymbol}{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
-                  <span className="text-slate-500 text-[10px] block font-medium">Taxable:</span>
-                  <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                </div>
-                <div className="p-2.5 bg-sky-50 rounded-lg border border-sky-100">
-                  <span className="text-sky-700 text-[10px] block font-medium">Tax Amount:</span>
-                  <div className="text-xs font-bold text-sky-800 mt-0.5">{currencySymbol}{totals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                </div>
+                {isGstApplicableForQuotation(formData.quotationType) && (
+                  <>
+                    <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
+                      <span className="text-slate-500 text-[10px] block font-medium">Taxable:</span>
+                      <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                    </div>
+                    <div className="p-2.5 bg-sky-50 rounded-lg border border-sky-100">
+                      <span className="text-sky-700 text-[10px] block font-medium">Tax Amount ({Number(formData.taxRate) || 0}%):</span>
+                      <div className="text-xs font-bold text-sky-800 mt-0.5">{currencySymbol}{totals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                    </div>
+                  </>
+                )}
                 <div className="p-2.5 bg-emerald-50 rounded-lg border border-emerald-100 col-span-2 md:col-span-1">
                   <span className="text-emerald-700 text-[10px] block font-medium">Grand Total:</span>
                   <div className="text-xs font-bold text-emerald-950 mt-0.5">
@@ -3540,21 +3926,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           </div>
         </form>
       )}
-      <ConfirmDialog
-        isOpen={Boolean(pendingCategorySwitch)}
-        onClose={() => setPendingCategorySwitch(null)}
-        onConfirm={() => {
-          if (pendingCategorySwitch) {
-            applyCategorySwitch(pendingCategorySwitch, true);
-          }
-          setPendingCategorySwitch(null);
-        }}
-        title="Switch Quotation Type?"
-        message="Product and Service quotation types cannot be mixed in the same quotation. Switching will clear the existing line items so you can continue under the selected quotation type."
-        confirmLabel="Clear Lines & Switch"
-        cancelLabel="Keep Existing Lines"
-        variant="warning"
-      />
     </Modal>
   );
 };

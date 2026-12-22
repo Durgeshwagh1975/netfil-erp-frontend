@@ -119,6 +119,7 @@ describe("Quotation Enhancements - Frontend", () => {
           useCreateQuotationMutation: () => [() => { }, {}],
           useUpdateQuotationMutation: () => [() => { }, {}],
           useGetQuotationByIdQuery: () => ({ data: null }),
+          useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
         };
       }
       if (id === "../../features/masterData/masterDataApi") {
@@ -153,6 +154,20 @@ describe("Quotation Enhancements - Frontend", () => {
       if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
       if (id === "../../utils/quotationCurrency") return quotationCurrency;
       if (id === "../ahu/ahuConstants") return ahuConstants;
+      if (id === "./components/SparePartQuotationSection") {
+        return {
+          __esModule: true,
+          default: ({ sparePartItems = [] }) => React.createElement("div", { "data-spare-section": true }, `Spare Part Quotation Items (${sparePartItems.length})`),
+          createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+        };
+      }
+      if (id === "./components/ServiceQuotationSection") {
+        return {
+          __esModule: true,
+          default: ({ serviceItems = [] }) => React.createElement("div", { "data-service-section": true }, `Service Quotation Items (${serviceItems.length})`),
+          createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
+        };
+      }
       return () => null;
     });
 
@@ -244,6 +259,20 @@ describe("Quotation Enhancements - Frontend", () => {
         };
       }
       if (id === "../ahu/ahuConstants") return ahuConstants;
+      if (id === "./components/SparePartQuotationSection") {
+        return {
+          __esModule: true,
+          default: ({ sparePartItems = [] }) => React.createElement("div", { "data-spare-section": true }, `Spare Part Quotation Items (${sparePartItems.length})`),
+          createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+        };
+      }
+      if (id === "./components/ServiceQuotationSection") {
+        return {
+          __esModule: true,
+          default: ({ serviceItems = [] }) => React.createElement("div", { "data-service-section": true }, `Service Quotation Items (${serviceItems.length})`),
+          createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
+        };
+      }
       return () => null;
     });
 
@@ -325,6 +354,7 @@ describe("Quotation Enhancements - Frontend", () => {
           useCreateQuotationMutation: () => [async () => ({ success: true }), { isLoading: false }],
           useUpdateQuotationMutation: () => [async () => ({ success: true }), { isLoading: false }],
           useGetQuotationByIdQuery: () => ({ data: null, isLoading: false }),
+          useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
         };
       }
       if (id === "../../features/masterData/masterDataApi") {
@@ -384,6 +414,20 @@ describe("Quotation Enhancements - Frontend", () => {
       if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
       if (id === "../../utils/quotationCurrency") return quotationCurrency;
       if (id === "../ahu/ahuConstants") return ahuConstants;
+      if (id === "./components/SparePartQuotationSection") {
+        return {
+          __esModule: true,
+          default: ({ sparePartItems = [] }) => React.createElement("div", { "data-spare-section": true }, `Spare Part Quotation Items (${sparePartItems.length})`),
+          createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+        };
+      }
+      if (id === "./components/ServiceQuotationSection") {
+        return {
+          __esModule: true,
+          default: ({ serviceItems = [] }) => React.createElement("div", { "data-service-section": true }, `Service Quotation Items (${serviceItems.length})`),
+          createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
+        };
+      }
       return () => null;
     });
 
@@ -440,26 +484,38 @@ describe("Quotation Enhancements - Frontend", () => {
     tree = renderForm();
     assert.equal(collectNodes(tree, (n) => n.props?.["data-rate-suggestion"] === "AHU").length, 1);
 
-    // Attempt switching Quotation Category to 'service' -> triggers ConfirmDialog instead of silently deleting lines
-    const catSelect = collectNodes(
+    // Switch to Service category (single-select radio cards) -> hides Product tabs & renders Service section non-destructively
+    const catGroup = collectNodes(
       tree,
-      (n) => n.type === "select" && collectNodes(n, (o) => o.type === "option" && o.props?.value === "service").length > 0
+      (n) => n.type === "div" && n.props?.role === "radiogroup" && /Quotation Category/i.test(n.props["aria-label"] || "")
     )[0];
-    catSelect.props.onChange({ target: { value: "service" } });
-    tree = renderForm();
+    const serviceCatBtn = collectNodes(catGroup, (n) => n.type === "button" && /Service/i.test(textContent(n)))[0];
 
-    const confirmDlg = collectNodes(tree, (n) => n.props?.["data-confirm-dialog"] === true)[0];
-    assert.equal(confirmDlg.props.isOpen, true);
-    assert.match(confirmDlg.props.message, /cannot be mixed/i);
-
-    // Confirm switch -> lines cleared, Category becomes 'service', AHU | Filter | Coil | Raw tabs hidden
-    confirmDlg.props.onConfirm();
+    serviceCatBtn.props.onClick();
     tree = renderForm();
+    assert.match(textContent(tree), /Standalone Service Quotation/);
+    assert.equal(
+      collectNodes(tree, (n) => n.props?.["data-service-section"] === true).length,
+      1
+    );
     assert.equal(
       collectNodes(tree, (n) => n.type === "div" && n.props?.role === "group" && /Item Group/i.test(n.props["aria-label"] || "")).length,
       0
     );
-    assert.match(textContent(tree), /Service Quotation Workflow/);
+
+    // Switching back to Product restores Product lines & tabs without losing entered AHU data
+    const catGroup2 = collectNodes(
+      tree,
+      (n) => n.type === "div" && n.props?.role === "radiogroup" && /Quotation Category/i.test(n.props["aria-label"] || "")
+    )[0];
+    const productCatBtn2 = collectNodes(catGroup2, (n) => n.type === "button" && /Product/i.test(textContent(n)))[0];
+    productCatBtn2.props.onClick();
+    tree = renderForm();
+    assert.equal(
+      collectNodes(tree, (n) => n.type === "div" && n.props?.role === "group" && /Line 1 Item Group/i.test(n.props["aria-label"] || "")).length,
+      1
+    );
+    assert.match(textContent(tree), /Product Quotation/);
   });
 
   test("Quotation line filters are collapsed by default for AHU, Filter, Coil, Raw with 'Filters' heading, and AHU details show expandable Components and Coils", async () => {
@@ -563,6 +619,12 @@ describe("Quotation Enhancements - Frontend", () => {
       }
       if (id === "./QuotationRateSuggestion") return () => null;
       if (id === "../../components/drawing/DrawingSelector") return () => null;
+      if (id === "./components/SparePartQuotationSection") {
+        return { default: () => null, createEmptySparePartLine: () => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0 }) };
+      }
+      if (id === "./components/ServiceQuotationSection") {
+        return { default: () => null, createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", quantity: 1, unitPrice: 0 }) };
+      }
       if (id === "../../features/quotations/quotationsApi") {
         return {
           useCreateQuotationMutation: () => [async () => ({ success: true }), { isLoading: false }],

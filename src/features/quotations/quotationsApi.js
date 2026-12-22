@@ -87,10 +87,15 @@ export const quotationsApi = apiSlice.injectEndpoints({
         method: 'post',
         data: quotationData,
       }),
-      invalidatesTags: [
-        { type: 'Quotations', id: 'LIST' },
-        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, arg) => {
+        const tags = [
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+        ];
+        const pId = arg?.parentQuotation || result?.quotation?.parentQuotation?._id || result?.quotation?.parentQuotation;
+        if (pId) tags.push({ type: 'Quotations', id: pId });
+        return tags;
+      },
     }),
     updateQuotation: builder.mutation({
       query: ({ id, data }) => ({
@@ -98,11 +103,16 @@ export const quotationsApi = apiSlice.injectEndpoints({
         method: 'put',
         data,
       }),
-      invalidatesTags: (result, error, { id }) => [
-        { type: 'Quotations', id },
-        { type: 'Quotations', id: 'LIST' },
-        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, { id, data }) => {
+        const tags = [
+          { type: 'Quotations', id },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+        ];
+        const pId = data?.parentQuotation || result?.quotation?.parentQuotation?._id || result?.quotation?.parentQuotation;
+        if (pId) tags.push({ type: 'Quotations', id: pId });
+        return tags;
+      },
     }),
     updateQuotationStatus: builder.mutation({
       query: ({ id, status }) => ({

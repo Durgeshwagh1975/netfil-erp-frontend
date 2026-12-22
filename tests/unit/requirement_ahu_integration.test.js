@@ -129,35 +129,26 @@ function createMockUi(React) {
 }
 
 describe("Requirement AHU integration", () => {
-  test("convertAirflow calculates exact CMH <-> CFM values, prevents negative numbers, and avoids float clutter", () => {
-    assert.equal(reqConstants.CMH_TO_CFM_FACTOR, 0.5885777787);
+  test("validateAirflowValue validates numbers cleanly without CMH/CFM conversion", () => {
+    assert.equal("convertAirflow" in reqConstants, false);
+    assert.equal("CMH_TO_CFM_FACTOR" in reqConstants, false);
 
-    const cmhToCfm = reqConstants.convertAirflow("1000", "CMH");
-    assert.equal(cmhToCfm.isValid, true);
-    assert.equal(cmhToCfm.cmh, "1000");
-    assert.equal(cmhToCfm.cfm, "588.58");
-    assert.equal(cmhToCfm.convertedUnit, "CFM");
-    assert.equal(cmhToCfm.convertedValue, "588.58");
+    const validFlow = reqConstants.validateAirflowValue("1000");
+    assert.equal(validFlow.isValid, true);
+    assert.equal(validFlow.value, "1000");
 
-    const cfmToCmh = reqConstants.convertAirflow("588.5777787", "CFM");
-    assert.equal(cfmToCmh.isValid, true);
-    assert.equal(cfmToCmh.cmh, "1000");
-    assert.equal(cfmToCmh.cfm, "588.58");
-    assert.equal(cfmToCmh.convertedUnit, "CMH");
-    assert.equal(cfmToCmh.convertedValue, "1000");
-
-    const zeroFlow = reqConstants.convertAirflow("0", "CMH");
+    const zeroFlow = reqConstants.validateAirflowValue("0");
     assert.equal(zeroFlow.isValid, true);
-    assert.equal(zeroFlow.cfm, "0");
+    assert.equal(zeroFlow.value, "0");
 
-    const negativeFlow = reqConstants.convertAirflow("-10", "CFM");
+    const negativeFlow = reqConstants.validateAirflowValue("-10");
     assert.equal(negativeFlow.isValid, false);
     assert.match(negativeFlow.error, /non-negative/i);
 
-    const emptyFlow = reqConstants.convertAirflow("", "CMH");
+    const emptyFlow = reqConstants.validateAirflowValue("");
     assert.equal(emptyFlow.isValid, true);
     assert.equal(emptyFlow.isEmpty, true);
-    assert.equal(emptyFlow.convertedValue, "");
+    assert.equal(emptyFlow.value, "");
   });
 
   test("isAhuItemCategory strictly identifies AHU category without false-positives on multi-type groups", () => {
@@ -203,7 +194,7 @@ describe("Requirement AHU integration", () => {
     });
 
     const AhuEnquirySection = AhuSectionMod.default;
-    const { AhuEnquiryFilterBar } = AhuSectionMod;
+    assert.equal("AhuEnquiryFilterBar" in AhuSectionMod, false);
 
     // 1. Stale detail guard: selected ahu-2 while data still belongs to ahu-1 and isFetching is true
     queryState = {
@@ -213,7 +204,7 @@ describe("Requirement AHU integration", () => {
       error: null,
     };
     hooks.reset();
-    const staleTree = AhuEnquirySection({ ahuId: "ahu-2", airflowInputUnit: "CMH", airflowInputValue: "" });
+    const staleTree = AhuEnquirySection({ ahuId: "ahu-2", requiredCmh: "", requiredCfm: "" });
     const staleTxt = textContent(staleTree);
     assert.match(staleTxt, /Loading AHU specifications/i);
     assert.equal(staleTxt.includes("Old Stale AHU"), false);
@@ -304,13 +295,19 @@ describe("Requirement AHU integration", () => {
     hooks.reset();
     const detailTree = AhuEnquirySection({
       ahuId: "ahu-1",
-      airflowInputUnit: "CMH",
-      airflowInputValue: "5000",
+      requiredCmh: "5000",
+      requiredCfm: "2942.89",
       onAirflowChange: (flow) => { lastFlowUpdate = flow; },
     });
     const detailTxt = textContent(detailTree);
 
-    // Master AHU specs present
+    // Master AHU specs present and conversion UI buttons / text removed
+    assert.match(detailTxt, /Airflow Requirement/);
+    assert.equal(detailTxt.includes("CFM / CMH Conversion"), false);
+    assert.equal(detailTxt.includes("Converted (CFM)"), false);
+    assert.equal(detailTxt.includes("Use AHU"), false);
+    assert.match(detailTxt, /Required Airflow \(CMH\)/);
+    assert.match(detailTxt, /Required Airflow \(CFM\)/);
     assert.match(detailTxt, /Cleanroom Process AHU 5000/);
     assert.match(detailTxt, /Process AHU/);
     assert.match(detailTxt, /Double Skin/);
@@ -318,7 +315,17 @@ describe("Requirement AHU integration", () => {
     assert.match(detailTxt, /0\.8 mm SS 304/);
     assert.match(detailTxt, /Rockwool/);
     assert.match(detailTxt, /2942\.89/);
-    assert.match(detailTxt, /5000 CMH = 2942\.89 CFM/);
+    // Read-only detail mode displays saved CMH and CFM summary cleanly
+    hooks.reset();
+    const readOnlyTxt = textContent(
+      AhuEnquirySection({
+        ahuId: "ahu-1",
+        requiredCmh: "5000",
+        requiredCfm: "2942.89",
+        readOnly: true,
+      })
+    );
+    assert.match(readOnlyTxt, /5000 CMH • 2942\.89 CFM/);
 
     // Assigned components ONLY (2 active; inactive Heater & unassigned Blower/Magnehelic excluded)
     assert.match(detailTxt, /Assigned AHU Components \(\s*2\s*\)/);
@@ -338,54 +345,68 @@ describe("Requirement AHU integration", () => {
     assert.match(detailTxt, /NETFIL STEAM/);
     assert.equal(detailTxt.includes("Brine Coil"), false);
 
+    // No CMH/CFM unit toggle buttons or Use AHU button
+    assert.equal(collectNodes(detailTree, (n) => n.type === "button").length, 0);
+
+    // Editable CMH and CFM inputs inside AhuEnquirySection work independently (no conversion)
+    const cmhInput = collectNodes(detailTree, (n) => n.type === "input" && n.props.name === "ahuRequiredCmh")[0];
+    const cfmInput = collectNodes(detailTree, (n) => n.type === "input" && n.props.name === "ahuRequiredCfm")[0];
+    assert.ok(cmhInput);
+    assert.ok(cfmInput);
+    assert.equal(cmhInput.props.value, "5000");
+    assert.equal(cfmInput.props.value, "2942.89");
+
+    // Edit CMH directly -> preserves existing CFM without converting
+    cmhInput.props.onChange({ target: { value: "1000" } });
+    assert.equal(lastFlowUpdate.cmh, "1000");
+    assert.equal(lastFlowUpdate.cfm, "2942.89");
+
+    // Edit CFM directly -> preserves existing CMH without converting
+    cfmInput.props.onChange({ target: { value: "1000" } });
+    assert.equal(lastFlowUpdate.cfm, "1000");
+    assert.equal(lastFlowUpdate.cmh, "5000");
+
     // Honest missing AHU-coil API notice when backend does not return coilAssignments
     const { coilAssignments: _ignoredCoils, ...ahuWithoutCoils } = ahuOneMaster;
     queryState = { data: { ahu: ahuWithoutCoils }, isFetching: false, isError: false, error: null };
     hooks.reset();
-    const noCoilsApiTxt = textContent(AhuEnquirySection({ ahuId: "ahu-1", airflowInputUnit: "CMH", airflowInputValue: "5000" }));
+    const noCoilsApiTxt = textContent(AhuEnquirySection({ ahuId: "ahu-1", requiredCmh: "5000", requiredCfm: "2942.89" }));
     assert.match(noCoilsApiTxt, /AHU-Coil assignment retrieval is not available in the current backend AHU API/);
 
-    // Conversion toggle button click switches unit to CFM without mutating master AHU
-    queryState = { data: { ahu: ahuOneMaster }, isFetching: false, isError: false, error: null };
-    const cfmButton = collectNodes(detailTree, (n) => n.type === "button" && textContent(n) === "CFM")[0];
-    assert.ok(cfmButton);
-    cfmButton.props.onClick();
-    assert.equal(lastFlowUpdate.unit, "CFM");
-    assert.equal(lastFlowUpdate.converted.cmh, "8495.05");
-    assert.equal(ahuOneMaster.cfm, 2942.89);
-    assert.equal(ahuOneMaster.cmh, 5000);
-
-    // Empty coils/components & error state checks
+    // Empty coils/components & error state checks (no "undefined" for missing CMH/CFM)
     queryState = { data: { ahu: { _id: "ahu-3", name: "Bare AHU", componentAssignments: [], coilAssignments: [] } }, isFetching: false, isError: false, error: null };
     hooks.reset();
-    const emptyTree = AhuEnquirySection({ ahuId: "ahu-3", airflowInputUnit: "CMH", airflowInputValue: "" });
+    const emptyTree = AhuEnquirySection({ ahuId: "ahu-3", requiredCmh: "", requiredCfm: "" });
     const emptyTxt = textContent(emptyTree);
     assert.match(emptyTxt, /No components assigned to this AHU/);
     assert.match(emptyTxt, /No coils assigned to this AHU/);
+    assert.equal(emptyTxt.includes("undefined"), false);
+    const bareCmhInput = collectNodes(emptyTree, (n) => n.type === "input" && n.props.name === "ahuRequiredCmh")[0];
+    const bareCfmInput = collectNodes(emptyTree, (n) => n.type === "input" && n.props.name === "ahuRequiredCfm")[0];
+    assert.equal(bareCmhInput.props.value, "");
+    assert.equal(bareCfmInput.props.value, "");
+
     queryState = { data: null, isFetching: false, isError: true, error: { data: { message: "AHU permission denied" } } };
     hooks.reset();
     const errTree = AhuEnquirySection({ ahuId: "ahu-3" });
     assert.match(textContent(errTree), /AHU permission denied/);
+  });
 
-    // Filter bar reset & change callbacks
-    const changed = [];
-    let resetCalled = false;
-    hooks.reset();
-    const barTree = AhuEnquiryFilterBar({
-      filters: { ahuType: "PROCESS_AHU", constructionType: "", insulationType: "", uom: "" },
-      onFilterChange: (k, v) => changed.push([k, v]),
-      onResetFilters: () => { resetCalled = true; },
-      uoms: [{ _id: "u1", uomCode: "NOS" }],
-      totalMatched: 1,
-    });
-    const selects = collectNodes(barTree, (n) => n.type === "select");
-    assert.equal(selects.length, 4);
-    selects[1].props.onChange({ target: { value: "DOUBLE_SKIN" } });
-    assert.deepEqual(changed[0], ["constructionType", "DOUBLE_SKIN"]);
-    const resetBtn = collectNodes(barTree, (n) => n.type === "button" && textContent(n).includes("Reset"))[0];
-    assert.ok(resetBtn);
-    resetBtn.props.onClick();
-    assert.equal(resetCalled, true);
+  test("resolveAhuAirflowDefaults reads saved CMH/CFM directly without auto-converting missing fields", () => {
+    const both = reqConstants.resolveAhuAirflowDefaults({ cmh: 5000, cfm: 2942.89 });
+    assert.deepEqual(both, { cmh: "5000", cfm: "2942.89" });
+
+    const cmhOnly = reqConstants.resolveAhuAirflowDefaults({ cmh: 4000, cfm: null });
+    assert.deepEqual(cmhOnly, { cmh: "4000", cfm: "" });
+
+    const cfmOnly = reqConstants.resolveAhuAirflowDefaults({ cmh: undefined, cfm: 1000 });
+    assert.deepEqual(cfmOnly, { cmh: "", cfm: "1000" });
+
+    const missing = reqConstants.resolveAhuAirflowDefaults({ cmh: null, cfm: undefined });
+    assert.deepEqual(missing, { cmh: "", cfm: "" });
+
+    const zero = reqConstants.resolveAhuAirflowDefaults({ cmh: 0, cfm: 0 });
+    assert.deepEqual(zero, { cmh: "0", cfm: "0" });
   });
 
   test("RequirementFormModal switches dynamically between AHU and non-AHU categories and preserves Create/Edit", async () => {
@@ -450,14 +471,25 @@ describe("Requirement AHU integration", () => {
         catalogItem: null,
         isActive: true,
       },
+      {
+        _id: "ahu-3",
+        name: "Bare AHU No Flow",
+        ahuType: "AHU",
+        constructionType: "DOUBLE_SKIN",
+        insulationType: "ROCKWOOL",
+        cfm: null,
+        cmh: null,
+        staticPressure: 25,
+        uom: { _id: "uom-nos", uomCode: "NOS" },
+        catalogItem: null,
+        isActive: true,
+      },
     ];
 
     const ahuListCalls = [];
     const createdPayloads = [];
     const updatedPayloads = [];
 
-    const AhuEnquiryFilterBarStub = (props) =>
-      hooks.React.createElement("div", { "data-ahu-filter-bar": "true", ...props });
     const AhuEnquirySectionStub = (props) =>
       hooks.React.createElement("div", { "data-ahu-section": "true", ...props });
 
@@ -508,7 +540,7 @@ describe("Requirement AHU integration", () => {
         };
       }
       if (id === "./components/AhuEnquirySection") {
-        return { __esModule: true, default: AhuEnquirySectionStub, AhuEnquiryFilterBar: AhuEnquiryFilterBarStub };
+        return { __esModule: true, default: AhuEnquirySectionStub };
       }
       if (id === "../ahu/ahuConstants") return ahuConstants;
       if (id === "../../components/drawing/DrawingSelector") return () => hooks.React.createElement("div", {});
@@ -552,24 +584,19 @@ describe("Requirement AHU integration", () => {
     categorySelect.props.onChange({ target: { value: ahuCatId } });
     tree = renderModal({});
 
-    // Now AHU filters & section are rendered, Filter Construction Type is hidden, and useGetAhusQuery ran without cfm/cmh params
-    const filterBars = collectNodes(tree, (n) => n.props?.["data-ahu-filter-bar"]);
-    assert.equal(filterBars.length, 1);
+    // AHU Catalog Filters section is completely removed; active AHUs load directly without filter selects
+    assert.equal(textContent(tree).includes("AHU Catalog Filters"), false);
+    assert.equal(collectNodes(tree, (n) => n.type === "select" && n.props["aria-label"]?.includes("Filter")).length, 0);
     assert.equal(textContent(tree).includes("Filter Construction Type"), false);
     const activeAhuQuery = ahuListCalls[ahuListCalls.length - 1];
     assert.equal(activeAhuQuery.skip, false);
     assert.equal(activeAhuQuery.params.status, "active");
-    assert.equal("cfm" in activeAhuQuery.params, false);
-    assert.equal("cmh" in activeAhuQuery.params, false);
+    assert.equal("ahuType" in activeAhuQuery.params, false);
+    assert.equal("constructionType" in activeAhuQuery.params, false);
+    assert.equal("insulationType" in activeAhuQuery.params, false);
+    assert.equal("uom" in activeAhuQuery.params, false);
 
-    // Change AHU Type filter -> refreshes query & filters AHU list to Desiccant AHU
-    filterBars[0].props.onFilterChange("ahuType", "DESICCANT_AHU");
-    tree = renderModal({});
-    assert.equal(ahuListCalls[ahuListCalls.length - 1].params.ahuType, "DESICCANT_AHU");
-
-    // Reset filter and open Required Item / Air Filter dropdown to pick Process AHU 5000 (ahu-1)
-    collectNodes(tree, (n) => n.props?.["data-ahu-filter-bar"])[0].props.onResetFilters();
-    tree = renderModal({});
+    // Open Required Item / Air Filter dropdown and pick Process AHU 5000 (ahu-1) -> auto-populates CMH & CFM
     const itemSearchInput = collectNodes(tree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0];
     assert.ok(itemSearchInput);
     itemSearchInput.props.onFocus();
@@ -580,21 +607,80 @@ describe("Requirement AHU integration", () => {
     ahuDropdownRows[0].props.onClick();
     tree = renderModal({});
 
-    // AHU section now bound to ahu-1 & UOM auto-set to uom-set
     let ahuSection = collectNodes(tree, (n) => n.props?.["data-ahu-section"])[0];
     assert.equal(ahuSection.props.ahuId, "ahu-1");
+    assert.equal(ahuSection.props.requiredCmh, "5000");
+    assert.equal(ahuSection.props.requiredCfm, "2942.89");
 
-    // Set airflow requirement (5000 CMH -> 2942.89 CFM) and Quantity = 2
+    // Edit CMH -> updates CMH independently without altering CFM; re-selecting same AHU preserves manual edits
     ahuSection.props.onAirflowChange({
-      unit: "CMH",
-      value: "5000",
-      converted: reqConstants.convertAirflow("5000", "CMH"),
+      cmh: "6000",
+      cfm: "2942.89",
     });
+    tree = renderModal({});
+    ahuSection = collectNodes(tree, (n) => n.props?.["data-ahu-section"])[0];
+    assert.equal(ahuSection.props.requiredCmh, "6000");
+    assert.equal(ahuSection.props.requiredCfm, "2942.89");
+
+    // Re-focus & re-select SAME ahu-1 -> preserves manual edit 6000 / 2942.89
+    collectNodes(tree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0].props.onFocus();
+    tree = renderModal({});
+    collectNodes(tree, (n) => n.props?.className === "search-option-item" && textContent(n).includes("Process AHU 5000"))[0].props.onClick();
+    tree = renderModal({});
+    ahuSection = collectNodes(tree, (n) => n.props?.["data-ahu-section"])[0];
+    assert.equal(ahuSection.props.requiredCmh, "6000");
+    assert.equal(ahuSection.props.requiredCfm, "2942.89");
+
+    // Switch to AHU with missing CMH/CFM (ahu-3) -> resets to clean empty strings without undefined
+    collectNodes(tree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0].props.onFocus();
+    tree = renderModal({});
+    collectNodes(tree, (n) => n.props?.className === "search-option-item" && textContent(n).includes("Bare AHU No Flow"))[0].props.onClick();
+    tree = renderModal({});
+    ahuSection = collectNodes(tree, (n) => n.props?.["data-ahu-section"])[0];
+    assert.equal(ahuSection.props.ahuId, "ahu-3");
+    assert.equal(ahuSection.props.requiredCmh, "");
+    assert.equal(ahuSection.props.requiredCfm, "");
+
+    // Add second independent Requirement Item, select ahu-2 -> populates ahu-2 saved CMH/CFM without affecting item #1
+    const addMoreBtn = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Add More Item"))[0];
+    assert.ok(addMoreBtn);
+    addMoreBtn.props.onClick();
+    tree = renderModal({});
+    const item2CatSel = collectNodes(tree, (n) =>
+      n.type === "select" && collectNodes(n, (o) => o.type === "option" && o.props.value === ahuCatId).length > 0
+    )[1];
+    item2CatSel.props.onChange({ target: { value: ahuCatId } });
+    tree = renderModal({});
+    const item2Search = collectNodes(tree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[1];
+    item2Search.props.onFocus();
+    tree = renderModal({});
+    collectNodes(tree, (n) => n.props?.className === "search-option-item" && textContent(n).includes("Desiccant AHU 3000"))[0].props.onClick();
+    tree = renderModal({});
+
+    const ahuSections = collectNodes(tree, (n) => n.props?.["data-ahu-section"]);
+    assert.equal(ahuSections.length, 2);
+    assert.equal(ahuSections[0].props.ahuId, "ahu-3");
+    assert.equal(ahuSections[0].props.requiredCmh, "");
+    assert.equal(ahuSections[1].props.ahuId, "ahu-2");
+    assert.equal(ahuSections[1].props.requiredCmh, "3000");
+    assert.equal(ahuSections[1].props.requiredCfm, "1765.73");
+
+    // Remove second item and select ahu-1 again for Create submission check
+    const removeBtns = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Remove"));
+    assert.ok(removeBtns.length > 0);
+    removeBtns[removeBtns.length - 1].props.onClick();
+    tree = renderModal({});
+
+    collectNodes(tree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0].props.onFocus();
+    tree = renderModal({});
+    collectNodes(tree, (n) => n.props?.className === "search-option-item" && textContent(n).includes("Process AHU 5000"))[0].props.onClick();
+    tree = renderModal({});
+
     const qtyInput = collectNodes(tree, (n) => n.type === "input" && n.props.placeholder === "e.g. 50")[0];
     qtyInput.props.onChange({ target: { value: "2" } });
     tree = renderModal({});
 
-    // Submit Create
+    // Submit Create -> uses auto-populated AHU CMH & CFM without manual entry
     const formNode = collectNodes(tree, (n) => n.type === "form")[0];
     await formNode.props.onSubmit({ preventDefault: () => {} });
     assert.equal(createdPayloads.length, 1);
@@ -604,8 +690,6 @@ describe("Requirement AHU integration", () => {
     assert.equal(createdPayloads[0].items[0].uom, "uom-set");
     assert.equal(createdPayloads[0].items[0].constructionType, "BOX");
     assert.equal(createdPayloads[0].items[0].dimensions.ahuId, "ahu-1");
-    assert.equal(createdPayloads[0].items[0].dimensions.airflowInputUnit, "CMH");
-    assert.equal(createdPayloads[0].items[0].dimensions.airflowInputValue, "5000");
     assert.equal(createdPayloads[0].items[0].dimensions.requiredCfm, "2942.89");
     assert.equal(createdPayloads[0].items[0].dimensions.requiredCmh, "5000");
 
@@ -698,8 +782,8 @@ describe("Requirement AHU integration", () => {
     const editAhuSection = collectNodes(editTree, (n) => n.props?.["data-ahu-section"])[0];
     assert.ok(editAhuSection);
     assert.equal(editAhuSection.props.ahuId, "ahu-1");
-    assert.equal(editAhuSection.props.airflowInputUnit, "CFM");
-    assert.equal(editAhuSection.props.airflowInputValue, "1000");
+    assert.equal(editAhuSection.props.requiredCfm, "1000");
+    assert.equal(editAhuSection.props.requiredCmh, "1699.01");
 
     // Switch AHU to ahu-2 (Desiccant AHU 3000) -> clears previous airflow and rebinds ahu-2 + UOM uom-nos
     const editSearch = collectNodes(editTree, (n) => n.type === "input" && n.props.placeholder?.includes("Search AHU"))[0];
@@ -714,13 +798,16 @@ describe("Requirement AHU integration", () => {
 
     const switchedSection = collectNodes(editTree, (n) => n.props?.["data-ahu-section"])[0];
     assert.equal(switchedSection.props.ahuId, "ahu-2");
-    assert.equal(switchedSection.props.airflowInputValue, "");
+    assert.equal(switchedSection.props.requiredCmh, "3000");
+    assert.equal(switchedSection.props.requiredCfm, "1765.73");
 
     const editForm = collectNodes(editTree, (n) => n.type === "form")[0];
     await editForm.props.onSubmit({ preventDefault: () => {} });
     assert.equal(updatedPayloads.length, 1);
     assert.equal(updatedPayloads[0].id, "req-1");
     assert.equal(updatedPayloads[0].data.items[0].dimensions.ahuId, "ahu-2");
+    assert.equal(updatedPayloads[0].data.items[0].dimensions.requiredCmh, "3000");
+    assert.equal(updatedPayloads[0].data.items[0].dimensions.requiredCfm, "1765.73");
     assert.equal(updatedPayloads[0].data.items[0].uom, "uom-nos");
   });
 

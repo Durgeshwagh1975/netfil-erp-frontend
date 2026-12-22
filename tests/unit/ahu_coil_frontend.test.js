@@ -508,9 +508,53 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
     assert.equal(persistedList.length, 0);
   });
 
-  test("AhuFormModal submits both selected componentIds and coilAssignments together without mixing", async () => {
+  test("AhuFormModal submits both selected componentIds and coilAssignments together without mixing across two steps", async () => {
     const hooks = createHooks();
     const createdPayloads = [];
+    const modalMock = ({ isOpen, children, footer }) =>
+      isOpen ? hooks.React.createElement("div", {}, children, footer) : null;
+    const buttonMock = ({ children, onClick, ...p }) =>
+      hooks.React.createElement("button", { onClick, ...p }, children);
+    const alertMock = ({ message }) =>
+      hooks.React.createElement("div", { "data-alert": "true" }, message);
+    const coilSectionMock = ({ onDraftCoilsChange, draftCoils = [] }) =>
+      hooks.React.createElement(
+        "div",
+        {},
+        hooks.React.createElement("span", {}, `DraftCoils:${draftCoils.length}`),
+        hooks.React.createElement(
+          "button",
+          {
+            type: "button",
+            "data-add-mock-coil": "true",
+            onClick: () =>
+              onDraftCoilsChange([
+                {
+                  coilTypeId: "ct-chw",
+                  technicalValues: {
+                    ...ahuConstants.AHU_COIL_DEFAULT_VALUES,
+                    type: "CHW COIL",
+                    coilTesting: "180 PSI",
+                  },
+                },
+              ]),
+          },
+          "AddMockCoil"
+        )
+      );
+
+    const AhuConfigurationModal = await compileJsx(
+      "src/pages/ahu/components/AhuConfigurationModal.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../components/ui/Modal") return modalMock;
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "./AhuCoilSection") return coilSectionMock;
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
+      }
+    );
 
     const AhuFormModal = await compileJsx("src/pages/ahu/AhuFormModal.jsx", (id) => {
       if (id === "react") return { ...hooks.React, default: hooks.React };
@@ -527,7 +571,13 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
           ],
           useUpdateAhuMutation: () => [() => ({ unwrap: async () => ({}) })],
           useGetAhuComponentsQuery: () => ({
-            data: { components: [{ _id: "comp-motor", componentCode: "MOTOR", componentName: "Motor" }] },
+            isLoading: false,
+            data: {
+              components: [
+                { _id: "comp-motor", componentCode: "MOTOR", componentName: "Motor" },
+                { _id: "comp-blower", componentCode: "BLOWER", componentName: "Blower" },
+              ],
+            },
           }),
         };
       }
@@ -538,14 +588,9 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
         return { useLazyGetItemsQuery: () => [() => ({ unwrap: async () => ({ items: [] }) })] };
       }
       if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
-      if (id === "../../components/ui/Modal") {
-        return ({ isOpen, children, footer }) =>
-          isOpen ? hooks.React.createElement("div", {}, children, footer) : null;
-      }
-      if (id === "../../components/ui/Button") {
-        return ({ children, onClick, ...p }) => hooks.React.createElement("button", { onClick, ...p }, children);
-      }
-      if (id === "../../components/ui/Alert") return () => null;
+      if (id === "../../components/ui/Modal") return modalMock;
+      if (id === "../../components/ui/Button") return buttonMock;
+      if (id === "../../components/ui/Alert") return alertMock;
       if (id === "../../components/ui/FormField") {
         return {
           FormField: ({ children }) => hooks.React.createElement("div", {}, children),
@@ -554,28 +599,8 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
           AsyncSelect: () => null,
         };
       }
-      if (id === "./components/AhuCoilSection") {
-        return ({ onDraftCoilsChange }) =>
-          hooks.React.createElement(
-            "button",
-            {
-              type: "button",
-              "data-add-mock-coil": "true",
-              onClick: () =>
-                onDraftCoilsChange([
-                  {
-                    coilTypeId: "ct-chw",
-                    technicalValues: {
-                      ...ahuConstants.AHU_COIL_DEFAULT_VALUES,
-                      type: "CHW COIL",
-                      coilTesting: "180 PSI",
-                    },
-                  },
-                ]),
-            },
-            "AddMockCoil"
-          );
-      }
+      if (id === "./components/AhuCoilSection") return coilSectionMock;
+      if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
       if (id === "./ahuConstants") return ahuConstants;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuFormModal import: ${id}`);
@@ -593,10 +618,26 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
     collectNodes(tree, (n) => n.type === "select" && n.props.name === "uom")[0].props.onChange({
       target: { name: "uom", value: "u1" },
     });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() {},
+    });
+
+    tree = render();
+    assert.equal(createdPayloads.length, 0);
     collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Motor"))[0].props.onClick();
     collectNodes(tree, (n) => n.type === "button" && n.props["data-add-mock-coil"] === "true")[0].props.onClick();
 
+    // Navigate Back -> Next and confirm both component and draft coil selections persist
     tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Back")[0].props.onClick();
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() {},
+    });
+    tree = render();
+    assert.equal(textContent(tree).includes("DraftCoils:1"), true);
+
     await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
       preventDefault() {},
     });

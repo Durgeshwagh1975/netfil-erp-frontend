@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
-import { RefreshCw, RotateCcw, Wind } from 'lucide-react';
+import { RefreshCw, Wind } from 'lucide-react';
 import { useGetAhuByIdQuery } from '../../../features/ahu/ahuApi';
-import { FormField, Input, Select } from '../../../components/ui/FormField';
+import { FormField, Input } from '../../../components/ui/FormField';
 import Alert from '../../../components/ui/Alert';
 import {
   AHU_TYPE_OPTIONS,
@@ -16,7 +16,7 @@ import {
   extractApiErrorMessage,
 } from '../../ahu/ahuConstants';
 import {
-  convertAirflow,
+  validateAirflowValue,
   isStrictAhuDetailMatching,
 } from './requirementFormConstants';
 
@@ -160,127 +160,15 @@ const renderComponentSpecs = (assignment) => {
   return null;
 };
 
-export const AhuEnquiryFilterBar = ({
-  filters = {},
-  onFilterChange,
-  onResetFilters,
-  ahuTypeOptions = AHU_TYPE_OPTIONS,
-  constructionTypeOptions = AHU_CONSTRUCTION_TYPE_OPTIONS,
-  insulationTypeOptions = AHU_INSULATION_TYPE_OPTIONS,
-  uoms = [],
-  totalMatched = null,
-  loading = false,
-  disabled = false,
-}) => {
-  const hasActiveFilters = Boolean(
-    filters.ahuType || filters.constructionType || filters.insulationType || filters.uom
-  );
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-700">AHU Catalog Filters</span>
-        <span className="text-[11px] text-slate-500">
-          {loading
-            ? 'Loading AHUs...'
-            : totalMatched !== null && totalMatched !== undefined
-              ? `${totalMatched} matching active AHU${totalMatched === 1 ? '' : 's'}`
-              : ''}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-md">
-        <div className="w-40">
-          <Select
-            value={filters.ahuType || 'all'}
-            onChange={(e) => onFilterChange('ahuType', e.target.value === 'all' ? '' : (e.target.value || ''))}
-            aria-label="AHU Type Filter"
-            disabled={disabled}
-          >
-            <option value="all">All AHU Types</option>
-            {ahuTypeOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="w-40">
-          <Select
-            value={filters.constructionType || 'all'}
-            onChange={(e) => onFilterChange('constructionType', e.target.value === 'all' ? '' : (e.target.value || ''))}
-            aria-label="Construction Type Filter"
-            disabled={disabled}
-          >
-            <option value="all">All Construction</option>
-            {constructionTypeOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="w-36">
-          <Select
-            value={filters.insulationType || 'all'}
-            onChange={(e) => onFilterChange('insulationType', e.target.value === 'all' ? '' : (e.target.value || ''))}
-            aria-label="Insulation Type Filter"
-            disabled={disabled}
-          >
-            <option value="all">All Insulation</option>
-            {insulationTypeOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="w-36">
-          <Select
-            value={filters.uom || 'all'}
-            onChange={(e) => onFilterChange('uom', e.target.value === 'all' ? '' : (e.target.value || ''))}
-            aria-label="AHU UOM Filter"
-            disabled={disabled}
-          >
-            <option value="all">All UOMs</option>
-            {uoms.map((u) => (
-              <option key={u._id} value={u._id}>
-                {u.uomCode}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={onResetFilters}
-            disabled={disabled}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-          >
-            <RotateCcw size={12} />
-            <span>Reset</span>
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
-
 const AhuEnquirySection = ({
   ahuId = '',
-  airflowInputUnit = 'CMH',
-  airflowInputValue = '',
+  requiredCmh = '',
+  requiredCfm = '',
   onAirflowChange,
   onAhuDetailLoaded,
   disabled = false,
   readOnly = false,
 }) => {
-  const normalizedUnit = String(airflowInputUnit || 'CMH').trim().toUpperCase() === 'CFM' ? 'CFM' : 'CMH';
-
   const {
     data: ahuDetailData,
     isFetching,
@@ -301,10 +189,11 @@ const AhuEnquirySection = ({
     }
   }, [matchedAhu, onAhuDetailLoaded]);
 
-  const airflowCalc = useMemo(
-    () => convertAirflow(airflowInputValue, normalizedUnit),
-    [airflowInputValue, normalizedUnit]
-  );
+  const cmhDisplayValue = requiredCmh === null || requiredCmh === undefined ? '' : String(requiredCmh);
+  const cfmDisplayValue = requiredCfm === null || requiredCfm === undefined ? '' : String(requiredCfm);
+
+  const cmhValidation = useMemo(() => validateAirflowValue(cmhDisplayValue), [cmhDisplayValue]);
+  const cfmValidation = useMemo(() => validateAirflowValue(cfmDisplayValue), [cfmDisplayValue]);
 
   if (!ahuId) {
     return null;
@@ -323,142 +212,103 @@ const AhuEnquirySection = ({
       )
     : [];
 
-  const handleUnitSelect = (nextUnit) => {
-    if (disabled || !onAirflowChange) return;
-    const calc = convertAirflow(airflowInputValue, nextUnit);
-    onAirflowChange({
-      unit: nextUnit,
-      value: airflowInputValue === null || airflowInputValue === undefined ? '' : String(airflowInputValue),
-      converted: calc,
-    });
-  };
-
-  const handleAirflowInputChange = (e) => {
+  const handleCmhInputChange = (e) => {
     if (disabled || !onAirflowChange) return;
     const raw = e.target.value;
     if (raw !== '' && Number(raw) < 0) {
       return;
     }
-    const calc = convertAirflow(raw, normalizedUnit);
     onAirflowChange({
-      unit: normalizedUnit,
-      value: raw,
-      converted: calc,
+      cmh: raw,
+      cfm: cfmDisplayValue,
     });
   };
 
-  const handleUseMasterAirflow = () => {
-    if (!matchedAhu || disabled || !onAirflowChange) return;
-    const sourceVal = normalizedUnit === 'CFM' ? matchedAhu.cfm : matchedAhu.cmh;
-    if (sourceVal === null || sourceVal === undefined || sourceVal === '') return;
-    const nextStr = String(sourceVal);
-    const calc = convertAirflow(nextStr, normalizedUnit);
+  const handleCfmInputChange = (e) => {
+    if (disabled || !onAirflowChange) return;
+    const raw = e.target.value;
+    if (raw !== '' && Number(raw) < 0) {
+      return;
+    }
     onAirflowChange({
-      unit: normalizedUnit,
-      value: nextStr,
-      converted: calc,
+      cmh: cmhDisplayValue,
+      cfm: raw,
     });
   };
+
+  const readOnlyParts = [];
+  if (cmhDisplayValue !== '' && cmhValidation.isValid) readOnlyParts.push(`${cmhDisplayValue} CMH`);
+  if (cfmDisplayValue !== '' && cfmValidation.isValid) readOnlyParts.push(`${cfmDisplayValue} CFM`);
+  const readOnlySummary = readOnlyParts.join(' • ');
 
   return (
     <div className="space-y-3 pt-2 border-t border-slate-200">
-      {/* CFM / CMH Conversion Controls */}
+      {/* Airflow Requirement Fields */}
       {readOnly ? (
-        airflowCalc.isValid && !airflowCalc.isEmpty ? (
+        readOnlySummary ? (
           <div className="bg-slate-50 border border-slate-200 rounded-md px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
               <Wind size={14} className="text-blue-600" />
-              Entered Airflow Requirement
+              Airflow Requirement
             </span>
             <span className="font-semibold text-slate-900">
-              {airflowCalc.inputUnit === 'CMH'
-                ? `${airflowCalc.cmh} CMH = ${airflowCalc.cfm} CFM`
-                : `${airflowCalc.cfm} CFM = ${airflowCalc.cmh} CMH`}
+              {readOnlySummary}
             </span>
           </div>
         ) : null
       ) : (
         <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-              <Wind size={14} className="text-blue-600" />
-              <span>Airflow Requirement &amp; CFM / CMH Conversion</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {matchedAhu &&
-                ((normalizedUnit === 'CMH' && matchedAhu.cmh !== null && matchedAhu.cmh !== undefined) ||
-                  (normalizedUnit === 'CFM' && matchedAhu.cfm !== null && matchedAhu.cfm !== undefined)) && (
-                  <button
-                    type="button"
-                    onClick={handleUseMasterAirflow}
-                    disabled={disabled}
-                    className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-1 hover:bg-blue-100 cursor-pointer disabled:opacity-50"
-                  >
-                    Use AHU {normalizedUnit} ({normalizedUnit === 'CFM' ? matchedAhu.cfm : matchedAhu.cmh})
-                  </button>
-                )}
-
-              <div className="inline-flex rounded border border-slate-300 bg-white overflow-hidden" role="group" aria-label="Airflow Unit Selector">
-                {['CMH', 'CFM'].map((unitOpt) => {
-                  const isActive = normalizedUnit === unitOpt;
-                  return (
-                    <button
-                      key={unitOpt}
-                      type="button"
-                      aria-pressed={isActive}
-                      disabled={disabled}
-                      onClick={() => handleUnitSelect(unitOpt)}
-                      className={`px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                        isActive
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {unitOpt}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+            <Wind size={14} className="text-blue-600" />
+            <span>Airflow Requirement</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
             <FormField
-              label={`Required Airflow (${normalizedUnit})`}
-              error={airflowCalc.error}
+              label="Required Airflow (CMH)"
+              error={cmhValidation.error}
             >
               <Input
                 type="number"
+                name="ahuRequiredCmh"
+                aria-label="Required Airflow (CMH)"
                 min="0"
                 step="any"
-                placeholder={`Enter ${normalizedUnit} value`}
-                value={airflowInputValue ?? ''}
-                onChange={handleAirflowInputChange}
+                placeholder="Enter CMH"
+                value={cmhDisplayValue}
+                onChange={handleCmhInputChange}
                 onKeyDown={(e) => {
                   if (e.key === '-' || e.key === 'e' || e.key === 'E') {
                     e.preventDefault();
                   }
                 }}
-                hasError={Boolean(airflowCalc.error)}
+                hasError={Boolean(cmhValidation.error)}
                 disabled={disabled}
               />
             </FormField>
 
-            <div className="bg-white border border-slate-200 rounded px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 min-h-[38px]">
-              <span className="text-slate-500">
-                Converted ({airflowCalc.convertedUnit}):
-              </span>
-              {airflowCalc.isValid && !airflowCalc.isEmpty ? (
-                <span className="font-semibold text-slate-900">
-                  {airflowCalc.inputUnit === 'CMH'
-                    ? `${airflowCalc.cmh} CMH = ${airflowCalc.cfm} CFM`
-                    : `${airflowCalc.cfm} CFM = ${airflowCalc.cmh} CMH`}
-                </span>
-              ) : (
-                <span className="text-slate-400">—</span>
-              )}
-            </div>
+            <FormField
+              label="Required Airflow (CFM)"
+              error={cfmValidation.error}
+            >
+              <Input
+                type="number"
+                name="ahuRequiredCfm"
+                aria-label="Required Airflow (CFM)"
+                min="0"
+                step="any"
+                placeholder="Enter CFM"
+                value={cfmDisplayValue}
+                onChange={handleCfmInputChange}
+                onKeyDown={(e) => {
+                  if (e.key === '-' || e.key === 'e' || e.key === 'E') {
+                    e.preventDefault();
+                  }
+                }}
+                hasError={Boolean(cfmValidation.error)}
+                disabled={disabled}
+              />
+            </FormField>
           </div>
         </div>
       )}
