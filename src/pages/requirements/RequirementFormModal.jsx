@@ -530,6 +530,8 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
           return {
             id: `item_${Date.now()}_${idx}`,
+            _id: reqItem._id || undefined,
+            description: reqItem.description || itemObj?.itemName || '',
             itemCategory: reqItem.itemCategory?._id || reqItem.itemCategory || '',
             item: reqItem.item?._id || reqItem.item || '',
             quantity: reqItem.quantity !== null && reqItem.quantity !== undefined ? reqItem.quantity : '',
@@ -1276,6 +1278,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
       updated[index] = {
         ...curItem,
         item: selectedItemObj._id,
+        description: selectedItemObj.itemName || '',
         itemCategory: itemCatId || curItem.itemCategory,
         uom: itemUomId || curItem.uom,
         constructionType: nextConstruction,
@@ -1296,6 +1299,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
       updated[index] = {
         ...updated[index],
         item: '',
+        description: '',
         ahuId: '',
         ahuName: '',
         ahuSnapshot: null,
@@ -1575,8 +1579,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
       } : undefined;
 
       return {
+        ...(itemObj._id ? { _id: itemObj._id } : {}),
         itemCategory: itemObj.itemCategory || null,
         item: itemObj.item || null,
+        description: itemObj.description || '',
         saveToCatalog: isSaveToCat,
         newItemName: targetItemName,
         catalogDetails: resolvedCatDetails,
