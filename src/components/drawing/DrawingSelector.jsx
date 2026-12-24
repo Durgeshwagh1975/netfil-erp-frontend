@@ -5,7 +5,8 @@ import DrawingPreviewModal from '../../pages/drawing-master/DrawingPreviewModal'
 import { Image as ImageIcon, FileText, CheckCircle2, AlertCircle, AlertTriangle, Eye, Star } from 'lucide-react';
 
 /**
- * Validates whether a DrawingMaster record is compatible with a given Construction Type ('BOX' or 'FLANGE').
+ * Validates whether a DrawingMaster record is compatible with a given Construction Type
+ * ('BOX', 'FLANGE', 'CARTRIDGE', or 'COMBINATION').
  */
 export const isDrawingCompatibleWithConstruction = (drawing, targetConstruction) => {
   if (!drawing) return false;
@@ -15,15 +16,26 @@ export const isDrawingCompatibleWithConstruction = (drawing, targetConstruction)
   const dType = String(drawing.drawingType || '').trim().toUpperCase();
 
   if (target === 'BOX') {
-    if (dConst === 'FLANGE' || dType === 'FLANGE') return false;
+    if (['FLANGE', 'CARTRIDGE', 'COMBINATION'].includes(dConst) || ['FLANGE', 'CARTRIDGE', 'COMBINATION'].includes(dType)) {
+      return false;
+    }
     if (dConst === 'BOX' || dType === 'BOX' || dType === 'STANDARD') return true;
-    return dConst !== 'FLANGE' && dType !== 'FLANGE';
+    return !dConst && !dType;
   }
 
   if (target === 'FLANGE') {
-    if (dConst === 'BOX' || dType === 'BOX' || dType === 'STANDARD') return false;
-    if (dConst === 'FLANGE' || dType === 'FLANGE') return true;
-    return false;
+    if (['BOX', 'CARTRIDGE', 'COMBINATION'].includes(dConst) || ['BOX', 'STANDARD', 'CARTRIDGE', 'COMBINATION'].includes(dType)) {
+      return false;
+    }
+    return dConst === 'FLANGE' || dType === 'FLANGE';
+  }
+
+  if (target === 'CARTRIDGE') {
+    return dConst === 'CARTRIDGE' || dType === 'CARTRIDGE';
+  }
+
+  if (target === 'COMBINATION') {
+    return dConst === 'COMBINATION' || dType === 'COMBINATION';
   }
 
   return true;
@@ -118,7 +130,11 @@ const DrawingSelector = ({
         format: doc.format || (doc.fileUrl?.split('.').pop() || '').toLowerCase(),
         mimeType: doc.mimeType,
         filterCategory: doc.filterCategory,
-        constructionType: doc.constructionType || (doc.drawingType === 'FLANGE' ? 'FLANGE' : 'BOX'),
+        constructionType:
+          doc.constructionType ||
+          (['FLANGE', 'BOX', 'CARTRIDGE', 'COMBINATION'].includes(String(doc.drawingType || '').toUpperCase())
+            ? String(doc.drawingType).toUpperCase()
+            : 'BOX'),
         frontViewImage: doc.frontViewImage,
         sideViewImage: doc.sideViewImage,
         pictorialViewImage: doc.pictorialViewImage,
@@ -328,6 +344,10 @@ const DrawingSelector = ({
                       ? '[Flange] '
                       : dt === 'BOX'
                       ? '[Box] '
+                      : dt === 'CARTRIDGE'
+                      ? '[Cartridge] '
+                      : dt === 'COMBINATION'
+                      ? '[Combination] '
                       : dt === 'FINE'
                       ? '[Fine] '
                       : dt === 'HEPA'

@@ -257,18 +257,77 @@ export const isTemperatureCompatible = (variantTempStr, selectedTempStr) => {
 /**
  * Checks whether a Technical Variant is compatible with both Construction Type and Temperature Range.
  */
+export const FILTER_CONSTRUCTION_OPTIONS = [
+  {
+    id: 'BOX',
+    label: 'BOX Construction',
+    seriesLabel: 'NFB Series',
+    codePrefix: 'NFB',
+    defaultPreviewCode: 'NFB-0001',
+    description: 'Box casing without flange projection',
+    color: 'blue',
+  },
+  {
+    id: 'FLANGE',
+    label: 'FLANGE Construction',
+    seriesLabel: 'NFF Series',
+    codePrefix: 'NFF',
+    defaultPreviewCode: 'NFF-0001',
+    description: 'With mounting flange & pitch pattern',
+    color: 'emerald',
+  },
+  {
+    id: 'CARTRIDGE',
+    label: 'CARTRIDGE Construction',
+    seriesLabel: 'NFCR Series',
+    codePrefix: 'NFCR',
+    defaultPreviewCode: 'NFCR-0001',
+    description: 'Pleated or cylindrical cartridge element',
+    color: 'purple',
+  },
+  {
+    id: 'COMBINATION',
+    label: 'COMBINATION Construction',
+    seriesLabel: 'NFCM Series',
+    codePrefix: 'NFCM',
+    defaultPreviewCode: 'NFCM-0001',
+    description: 'Combined multi-stage filter construction',
+    color: 'amber',
+  },
+];
+
+export const FILTER_CONSTRUCTION_MAP = Object.fromEntries(
+  FILTER_CONSTRUCTION_OPTIONS.map((opt) => [opt.id, opt])
+);
+
+export const ALLOWED_FILTER_CONSTRUCTIONS = FILTER_CONSTRUCTION_OPTIONS.map((opt) => opt.id);
+
 export const isVariantCompatible = (v, { filterType, constructionType, temperatureRange, temperatureRating } = {}) => {
   if (!v) return false;
 
-  // 1. Construction type compatibility (BOX vs FLANGE)
+  // 1. Construction type compatibility (BOX, FLANGE, CARTRIDGE, COMBINATION)
   const targetConstruction = (filterType || constructionType || '').toUpperCase().trim();
   if (targetConstruction) {
     const vType = (v.filterType || v.mountingType || '').toUpperCase().trim();
     if (vType) {
-      if (targetConstruction === 'BOX' && vType.includes('FLANGE') && !vType.includes('BOX')) {
+      if (
+        targetConstruction === 'BOX' &&
+        (vType.includes('FLANGE') || vType.includes('CARTRIDGE') || vType.includes('COMBINATION')) &&
+        !vType.includes('BOX')
+      ) {
         return false;
       }
-      if (targetConstruction === 'FLANGE' && vType.includes('BOX') && !vType.includes('FLANGE')) {
+      if (
+        targetConstruction === 'FLANGE' &&
+        (vType.includes('BOX') || vType.includes('CARTRIDGE') || vType.includes('COMBINATION')) &&
+        !vType.includes('FLANGE')
+      ) {
+        return false;
+      }
+      if (targetConstruction === 'CARTRIDGE' && !vType.includes('CARTRIDGE')) {
+        return false;
+      }
+      if (targetConstruction === 'COMBINATION' && !vType.includes('COMBINATION')) {
         return false;
       }
     }

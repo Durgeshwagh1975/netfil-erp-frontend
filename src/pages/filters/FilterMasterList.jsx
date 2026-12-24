@@ -236,14 +236,20 @@ const FilterMasterList = () => {
       header: 'Dimensions / CFM',
       width: '170px',
       render: (_, row) => {
+        const constr = String(row.constructionType || row.filterType || '').toUpperCase();
         const l = row.filterLength ?? row.outerLength;
         const w = row.filterWidth ?? row.outerWidth;
         const d = row.filterDepth ?? row.outerDepth;
-        const hasDims = l && w && d;
+        const isCart = constr === 'CARTRIDGE';
+        const hasDims = isCart ? (row.outerDiameter && row.innerDiameter && l) : (l && w && d);
         return (
           <div className="text-xs text-slate-700">
             <div className="font-mono text-[11px]">
-              {hasDims ? `${l} × ${w} × ${d} mm` : '—'}
+              {hasDims
+                ? isCart
+                  ? `OD ${row.outerDiameter} × ID ${row.innerDiameter} × L ${l} mm`
+                  : `${l} × ${w} × ${d} mm`
+                : '—'}
             </div>
             {row.cfm ? (
               <div className="text-[11px] text-blue-700 font-semibold">{row.cfm} CFM</div>
