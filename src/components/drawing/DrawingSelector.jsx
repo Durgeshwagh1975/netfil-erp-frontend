@@ -6,7 +6,7 @@ import { Image as ImageIcon, FileText, CheckCircle2, AlertCircle, AlertTriangle,
 
 /**
  * Validates whether a DrawingMaster record is compatible with a given Construction Type
- * ('BOX', 'FLANGE', 'CARTRIDGE', or 'COMBINATION').
+ * ('BOX', 'FLANGE', 'DIN', or 'LUG').
  */
 export const isDrawingCompatibleWithConstruction = (drawing, targetConstruction) => {
   if (!drawing) return false;
@@ -16,7 +16,7 @@ export const isDrawingCompatibleWithConstruction = (drawing, targetConstruction)
   const dType = String(drawing.drawingType || '').trim().toUpperCase();
 
   if (target === 'BOX') {
-    if (['FLANGE', 'CARTRIDGE', 'COMBINATION'].includes(dConst) || ['FLANGE', 'CARTRIDGE', 'COMBINATION'].includes(dType)) {
+    if (['FLANGE', 'DIN', 'LUG'].includes(dConst) || ['FLANGE', 'DIN', 'LUG'].includes(dType)) {
       return false;
     }
     if (dConst === 'BOX' || dType === 'BOX' || dType === 'STANDARD') return true;
@@ -24,18 +24,24 @@ export const isDrawingCompatibleWithConstruction = (drawing, targetConstruction)
   }
 
   if (target === 'FLANGE') {
-    if (['BOX', 'CARTRIDGE', 'COMBINATION'].includes(dConst) || ['BOX', 'STANDARD', 'CARTRIDGE', 'COMBINATION'].includes(dType)) {
+    if (['BOX', 'DIN', 'LUG'].includes(dConst) || ['BOX', 'STANDARD', 'DIN', 'LUG'].includes(dType)) {
       return false;
     }
     return dConst === 'FLANGE' || dType === 'FLANGE';
   }
 
-  if (target === 'CARTRIDGE') {
-    return dConst === 'CARTRIDGE' || dType === 'CARTRIDGE';
+  if (target === 'DIN') {
+    if (['BOX', 'FLANGE', 'LUG'].includes(dConst) || ['BOX', 'STANDARD', 'FLANGE', 'LUG'].includes(dType)) {
+      return false;
+    }
+    return dConst === 'DIN' || dType === 'DIN';
   }
 
-  if (target === 'COMBINATION') {
-    return dConst === 'COMBINATION' || dType === 'COMBINATION';
+  if (target === 'LUG') {
+    if (['BOX', 'FLANGE', 'DIN'].includes(dConst) || ['BOX', 'STANDARD', 'FLANGE', 'DIN'].includes(dType)) {
+      return false;
+    }
+    return dConst === 'LUG' || dType === 'LUG';
   }
 
   return true;
@@ -132,7 +138,7 @@ const DrawingSelector = ({
         filterCategory: doc.filterCategory,
         constructionType:
           doc.constructionType ||
-          (['FLANGE', 'BOX', 'CARTRIDGE', 'COMBINATION'].includes(String(doc.drawingType || '').toUpperCase())
+          (['FLANGE', 'BOX', 'DIN', 'LUG'].includes(String(doc.drawingType || '').toUpperCase())
             ? String(doc.drawingType).toUpperCase()
             : 'BOX'),
         frontViewImage: doc.frontViewImage,

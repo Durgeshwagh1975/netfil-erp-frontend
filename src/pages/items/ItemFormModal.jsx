@@ -74,9 +74,14 @@ import {
   PRODUCT_TYPE_TO_ITEM_TYPE,
   FIXED_CATEGORY_CODES,
   ITEM_GROUP_CARDS,
+  FILTER_TYPE_OPTIONS,
+  FILTER_TYPE_MAP,
+  normalizeFilterTypeValue,
   FILTER_CONSTRUCTION_OPTIONS,
   FILTER_CONSTRUCTION_MAP,
   ALLOWED_FILTER_CONSTRUCTIONS,
+  CONSTRUCTION_BY_FILTER_TYPE,
+  getConstructionOptionsForFilterType,
   TEMPERATURE_RANGE_OPTIONS,
   findMatchingTemperatureOption,
   getBondingOptionsForTemperature,
@@ -94,6 +99,24 @@ import {
   validateRawMaterialPCatFile,
   validateItemPerPurchaseUnit,
 } from './components/itemFormConstants';
+
+const createEmptyCombinationStage = (stageNumber) => ({
+  stageNumber,
+  filterGrade: '',
+  selectedMicron: '',
+  isGradeMicronLocked: false,
+  filterGradeVariant: '',
+  media: '',
+  filterLength: '',
+  filterWidth: '',
+  filterDepth: '',
+  faceVelocity: '',
+  faceVelocityMaster: '',
+  matchedFaceVelocityConfig: null,
+  lookupAttempted: false,
+  ambiguityError: '',
+  isFetchingFv: false,
+});
 
 const ItemFormModal = ({
   item,
@@ -150,13 +173,25 @@ const ItemFormModal = ({
   // Step 4: Review & Save
   const [currentStep, setCurrentStep] = useState(minStep);
 
-  const [filterType, setFilterType] = useState(
-    ALLOWED_FILTER_CONSTRUCTIONS.includes(String(item?.filterType || '').toUpperCase())
-      ? String(item.filterType).toUpperCase()
-      : ALLOWED_FILTER_CONSTRUCTIONS.includes(String(item?.constructionType || '').toUpperCase())
-        ? String(item.constructionType).toUpperCase()
-        : ''
+  // Filter Type ('NORMAL' | 'CARTRIDGE' | 'COMBINATION') & Construction Type ('BOX' | 'FLANGE' | 'DIN' | 'LUG')
+  const [selectedFilterType, setSelectedFilterType] = useState(() =>
+    item ? normalizeFilterTypeValue(item.filterType, item.constructionType, item.combinationStages) : 'NORMAL'
   );
+
+  // Selected Construction Type for Step 3.3 ('BOX' | 'FLANGE' | 'DIN' | 'LUG' | '')
+  const [filterType, setFilterType] = useState(() => {
+    const rawConst = String(item?.constructionType || '').toUpperCase();
+    if (ALLOWED_FILTER_CONSTRUCTIONS.includes(rawConst)) return rawConst;
+    const rawFt = String(item?.filterType || '').toUpperCase();
+    if (ALLOWED_FILTER_CONSTRUCTIONS.includes(rawFt)) return rawFt;
+    return '';
+  });
+
+  const [combinationStages, setCombinationStages] = useState([
+    createEmptyCombinationStage(1),
+    createEmptyCombinationStage(2),
+  ]);
+  const comboLookupRefs = useRef([0, 0]);
 
   const [selectedItemGroupId, setSelectedItemGroupId] = useState('');
   const [selectedMicron, setSelectedMicron] = useState('');
@@ -306,11 +341,18 @@ const ItemFormModal = ({
     }
   }, [filterType, formData.productType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isEditMode]);
 
+  const isNormalFilter = selectedFilterType === 'NORMAL';
+  const isCartridge = selectedFilterType === 'CARTRIDGE';
+  const isCombination = selectedFilterType === 'COMBINATION';
   const effectiveConstruction = (filterType || formData.constructionType || '').toUpperCase().trim();
   const isFlange = effectiveConstruction === 'FLANGE';
   const isBox = effectiveConstruction === 'BOX';
-  const isCartridge = effectiveConstruction === 'CARTRIDGE';
-  const isCombination = effectiveConstruction === 'COMBINATION';
+  const isDin = effectiveConstruction === 'DIN';
+  const isLug = effectiveConstruction === 'LUG';
+  const allowedConstructionOptions = useMemo(
+    () => getConstructionOptionsForFilterType(selectedFilterType),
+    [selectedFilterType]
+  );
 
   // Resolve master temperature spec & configured UOM
   const tempSpec = useMemo(() => {
@@ -579,13 +621,47 @@ const ItemFormModal = ({
           setIsMocManuallySelected(false);
         }
 
-        const itemFilterTypeUpper = String(item.filterType || '').toUpperCase();
+        const resolvedFilterCategoryType = normalizeFilterTypeValue(
+          item.filterType,
+          item.constructionType,
+          item.combinationStages
+        );
         const itemConstTypeUpper = String(item.constructionType || '').toUpperCase();
-        const resolvedFilterType = ALLOWED_FILTER_CONSTRUCTIONS.includes(itemFilterTypeUpper)
-          ? itemFilterTypeUpper
-          : ALLOWED_FILTER_CONSTRUCTIONS.includes(itemConstTypeUpper)
-            ? itemConstTypeUpper
-            : 'BOX';
+        const itemLegacyFtUpper = String(item.filterType || '').toUpperCase();
+        const resolvedConstruction = ALLOWED_FILTER_CONSTRUCTIONS.includes(itemConstTypeUpper)
+          ? itemConstTypeUpper
+          : ALLOWED_FILTER_CONSTRUCTIONS.includes(itemLegacyFtUpper)
+            ? itemLegacyFtUpper
+            : (resolvedFilterCategoryType === 'CARTRIDGE' ? 'DIN' : 'BOX');
+
+        if (resolvedFilterCategoryType === 'COMBINATION' && Array.isArray(item.combinationStages) && item.combinationStages.length === 2) {
+          setCombinationStages(
+            item.combinationStages.map((st, idx) => {
+              const fgId = st.filterGrade?._id || st.filterGrade || '';
+              const fgMicron = st.micronRating || getMicronForGrade(fgId);
+              const fvObj = st.faceVelocityMaster && typeof st.faceVelocityMaster === 'object' ? st.faceVelocityMaster : null;
+              return {
+                stageNumber: idx + 1,
+                filterGrade: fgId,
+                selectedMicron: fgMicron || '',
+                isGradeMicronLocked: Boolean(fgId && fgMicron),
+                filterGradeVariant: st.gradeVariant?.variantId || st.filterGradeVariant || '',
+                media: st.media || '',
+                filterLength: st.outerLength ?? st.filterLength ?? '',
+                filterWidth: st.outerWidth ?? st.filterWidth ?? '',
+                filterDepth: st.outerDepth ?? st.filterDepth ?? '',
+                faceVelocity: st.faceVelocity ?? '',
+                faceVelocityMaster: fvObj?._id || st.faceVelocityMaster || '',
+                matchedFaceVelocityConfig: fvObj,
+                lookupAttempted: false,
+                ambiguityError: '',
+                isFetchingFv: false,
+              };
+            })
+          );
+        } else {
+          setCombinationStages([createEmptyCombinationStage(1), createEmptyCombinationStage(2)]);
+        }
 
         const initGroupId = item.itemGroup?._id || item.itemGroup || item.itemCategory?.itemGroup?._id || item.itemCategory?.itemGroup || '';
         setSelectedItemGroupId(initGroupId);
@@ -640,7 +716,7 @@ const ItemFormModal = ({
           drawing: item.drawing?._id || item.drawing || '',
           drawingSnapshot: item.drawingSnapshot || null,
           status: item.status || 'active',
-          filterType: resolvedFilterType,
+          filterType: resolvedFilterCategoryType,
           imageUrl: item.imageUrl || '',
           imagePublicId: item.imagePublicId || '',
           pCatUrl: item.pCatUrl || '',
@@ -649,7 +725,7 @@ const ItemFormModal = ({
           pCatMimeType: item.pCatMimeType || '',
           pCatFileSize: item.pCatFileSize ?? null,
           pCatUploadedAt: item.pCatUploadedAt || null,
-          constructionType: resolvedFilterType,
+          constructionType: resolvedConstruction,
           moc: initialMoc,
           mocMaster: item.mocMaster?._id || item.mocMaster || '',
           customMoc: '',
@@ -686,7 +762,8 @@ const ItemFormModal = ({
           setMatchedFaceVelocityConfig(null);
         }
         setFaceVelocityAmbiguityError('');
-        setFilterType(resolvedFilterType);
+        setSelectedFilterType(resolvedFilterCategoryType);
+        setFilterType(resolvedConstruction);
         setImageError('');
         setPendingPCatFile(null);
         setPCatError('');
@@ -729,7 +806,7 @@ const ItemFormModal = ({
           drawing: '',
           drawingSnapshot: null,
           status: 'active',
-          filterType: '',
+          filterType: filterOnly ? 'NORMAL' : '',
           imageUrl: '',
           imagePublicId: '',
           pCatUrl: '',
@@ -764,7 +841,9 @@ const ItemFormModal = ({
           submittedPurchasePriceUom: '',
           submittedPriceRemarks: '',
         });
+        setSelectedFilterType('NORMAL');
         setFilterType('');
+        setCombinationStages([createEmptyCombinationStage(1), createEmptyCombinationStage(2)]);
         setImageError('');
         setPendingPCatFile(null);
         setPCatError('');
@@ -902,7 +981,166 @@ const ItemFormModal = ({
     };
   }, [categorySpecs, formData.productType]);
 
-  // Automatic calculation of inner/outer dimensions by construction type
+  const availableMediaOptions = useMemo(() => {
+    const mediaSet = new Set([
+      'Synthetic Non Woven + HDPE',
+      'Fire Retardant Glass Fiber',
+      'Sub Micronic Fiber Glass',
+      'Alu Mesh',
+    ]);
+    filterGrades.forEach((fg) => {
+      if (Array.isArray(fg.variants)) {
+        fg.variants.forEach((v) => {
+          const m = String(v?.media || '').trim();
+          if (m) mediaSet.add(m);
+        });
+      }
+    });
+    return Array.from(mediaSet).sort((a, b) => a.localeCompare(b));
+  }, [filterGrades]);
+
+  // Helper to resolve variant options for any grade & construction type
+  const buildStageVariantOptions = useCallback(
+    (gradeId, targetConstruction) => {
+      if (!gradeId) return [];
+      const fg = filterGrades.find((f) => String(f._id) === String(gradeId));
+      if (!fg || !Array.isArray(fg.variants)) return [];
+      const currentTemp = formData.temperatureRange || formData.temperatureRating || (
+        selectedTempRangeId ? TEMPERATURE_RANGE_OPTIONS.find((r) => r.id === selectedTempRangeId)?.rangeLabel : ''
+      );
+      return fg.variants
+        .filter((v) =>
+          isVariantCompatible(v, {
+            constructionType: targetConstruction,
+            temperatureRange: currentTemp,
+            temperatureRating: formData.temperatureRating,
+            allVariants: fg.variants,
+          })
+        )
+        .map((v) => {
+          const classVal = v.filterClass || v.class || 'Std';
+          const typeVal = v.filterType || v.mountingType || targetConstruction || 'Std';
+          const tempVal = v.temperature || v.tempRating || 'Std Temp';
+          const mediaVal = v.media || v.mediaType || 'Std Media';
+          const key = v._id ? String(v._id) : `${classVal}||${typeVal}||${tempVal}||${mediaVal}`;
+          return { key, label: formatVariantOptionLabel(v), variant: v };
+        });
+    },
+    [filterGrades, formData.temperatureRange, formData.temperatureRating, selectedTempRangeId]
+  );
+
+  // Two-stage Combination calculations:
+  // - If COMBINATION + BOX -> both stages use BOX construction
+  // - If COMBINATION + FLANGE -> larger stage uses FLANGE (-60 mm), smaller stage uses BOX (Inner = Outer)
+  const combinationComputed = useMemo(() => {
+    if (!isCombination) {
+      return {
+        primaryIndex: 0,
+        stages: [null, null],
+        validationError: '',
+        summaryOuter: '—',
+        summaryInner: '—',
+        combinedMicron: '',
+        combinedMedia: '',
+      };
+    }
+
+    const s0 = combinationStages[0] || createEmptyCombinationStage(1);
+    const s1 = combinationStages[1] || createEmptyCombinationStage(2);
+    const l0 = Number(s0.filterLength);
+    const w0 = Number(s0.filterWidth);
+    const d0 = Number(s0.filterDepth);
+    const l1 = Number(s1.filterLength);
+    const w1 = Number(s1.filterWidth);
+    const d1 = Number(s1.filterDepth);
+    const validDims0 = Number.isFinite(l0) && l0 > 0 && Number.isFinite(w0) && w0 > 0 && Number.isFinite(d0) && d0 > 0;
+    const validDims1 = Number.isFinite(l1) && l1 > 0 && Number.isFinite(w1) && w1 > 0 && Number.isFinite(d1) && d1 > 0;
+
+    const area0 = validDims0 ? l0 * w0 : 0;
+    const area1 = validDims1 ? l1 * w1 : 0;
+    const vol0 = area0 * (validDims0 ? d0 : 0);
+    const vol1 = area1 * (validDims1 ? d1 : 0);
+    const stage0LargerOrEqual = !validDims1 || (validDims0 && (area0 > area1 || (area0 === area1 && vol0 >= vol1)));
+    const primaryIndex = stage0LargerOrEqual ? 0 : 1;
+
+    const stageConstructions = isFlange
+      ? (stage0LargerOrEqual ? ['FLANGE', 'BOX'] : ['BOX', 'FLANGE'])
+      : ['BOX', 'BOX'];
+
+    const computedStages = [s0, s1].map((st, idx) => {
+      const stageConst = stageConstructions[idx];
+      const stageIsFlange = stageConst === 'FLANGE';
+      const rawL = Number(st.filterLength);
+      const rawW = Number(st.filterWidth);
+      const rawD = Number(st.filterDepth);
+      const hasL = Number.isFinite(rawL) && rawL > 0;
+      const hasW = Number.isFinite(rawW) && rawW > 0;
+      const hasD = Number.isFinite(rawD) && rawD > 0;
+
+      let stageErr = '';
+      if (stageIsFlange) {
+        if ((hasL && rawL <= 60) || (hasW && rawW <= 60)) {
+          stageErr = `Stage ${idx + 1} (${stageConst}): Length and Breadth must be greater than 60 mm to allow for 30 mm flange on each side.`;
+        }
+      }
+
+      const innerL = (!stageErr && hasL) ? (stageIsFlange ? rawL - 60 : rawL) : null;
+      const innerW = (!stageErr && hasW) ? (stageIsFlange ? rawW - 60 : rawW) : null;
+      const innerD = hasD ? rawD : null;
+
+      const fvVal = Number(st.faceVelocity);
+      const cfm = (st.matchedFaceVelocityConfig && st.faceVelocityMaster && hasL && hasW && Number.isFinite(fvVal) && fvVal > 0)
+        ? calculateOuterFilterCfm(rawW, rawL, fvVal, 'mm')
+        : null;
+
+      const fgDoc = st.filterGrade ? filterGrades.find((f) => String(f._id) === String(st.filterGrade)) || null : null;
+      const varOpts = buildStageVariantOptions(st.filterGrade, stageConst);
+      const matchedVarObj = varOpts.find((vo) => vo.key === st.filterGradeVariant)?.variant || null;
+
+      return {
+        ...st,
+        stageConst,
+        stageIsFlange,
+        outerLength: hasL ? rawL : null,
+        outerWidth: hasW ? rawW : null,
+        outerDepth: hasD ? rawD : null,
+        innerLength: innerL,
+        innerWidth: innerW,
+        innerDepth: innerD,
+        summaryOuter: (hasL && hasW && hasD) ? `${rawL} × ${rawW} × ${rawD} mm` : '—',
+        summaryInner: (innerL && innerW && innerD) ? `${innerL} × ${innerW} × ${innerD} mm` : '—',
+        cfm,
+        fgDoc,
+        variantOptions: varOpts,
+        selectedVariantObj: matchedVarObj,
+        validationError: stageErr,
+      };
+    });
+
+    const firstErr = computedStages[0].validationError || computedStages[1].validationError || '';
+    const cs0 = computedStages[0];
+    const cs1 = computedStages[1];
+    const summaryOuter = (cs0.summaryOuter !== '—' && cs1.summaryOuter !== '—')
+      ? `S1: ${cs0.summaryOuter} (${cs0.stageConst}) + S2: ${cs1.summaryOuter} (${cs1.stageConst})`
+      : '—';
+    const summaryInner = (cs0.summaryInner !== '—' && cs1.summaryInner !== '—')
+      ? `S1: ${cs0.summaryInner} + S2: ${cs1.summaryInner}`
+      : '—';
+    const combinedMicron = [cs0.selectedMicron, cs1.selectedMicron].filter(Boolean).join('+');
+    const combinedMedia = [String(cs0.media || '').trim(), String(cs1.media || '').trim()].filter(Boolean).join(' + ');
+
+    return {
+      primaryIndex,
+      stages: computedStages,
+      validationError: firstErr,
+      summaryOuter,
+      summaryInner,
+      combinedMicron,
+      combinedMedia,
+    };
+  }, [isCombination, combinationStages, isFlange, filterGrades, buildStageVariantOptions]);
+
+  // Automatic calculation of inner/outer dimensions for NORMAL and CARTRIDGE filters
   // FLANGE: Inner Length = Outer Length - 60mm, Inner Width = Outer Width - 60mm, Inner Depth = Outer Depth
   // BOX / COMBINATION: Inner Dimensions = Outer Dimensions
   // CARTRIDGE: Cylindrical (Outer Diameter, Inner / Core Diameter, Length / Height)
@@ -1072,7 +1310,8 @@ const ItemFormModal = ({
         filterType: currentConstruction,
         constructionType: currentConstruction,
         temperatureRange: currentTemp,
-        temperatureRating: formData.temperatureRating
+        temperatureRating: formData.temperatureRating,
+        allVariants: selectedFg.variants,
       }))
       .map((v) => {
         const classVal = v.filterClass || v.class || 'Std';
@@ -1126,11 +1365,135 @@ const ItemFormModal = ({
     }
   }, [variantOptions, formData.filterGradeVariant, selectedFg]);
 
-  // Dynamic Face Velocity Master Lookup:
-  // - BOX / FLANGE / COMBINATION: query by filterGrade and filterDepth
-  // - CARTRIDGE: query by filterGrade and filterLength (Length / Height), optional where applicable
+  // Revalidation for COMBINATION stages when stage construction or temperature invalidates selected stage variant
   useEffect(() => {
-    if (formData.productType !== 'FILTER') return;
+    if (!isCombination) return;
+    let changed = false;
+    const nextStages = combinationStages.map((st, idx) => {
+      const compStage = combinationComputed.stages[idx];
+      if (st.filterGradeVariant && compStage && !compStage.variantOptions.some((vo) => vo.key === st.filterGradeVariant)) {
+        changed = true;
+        return { ...st, filterGradeVariant: '' };
+      }
+      return st;
+    });
+    if (changed) {
+      setCombinationStages(nextStages);
+    }
+  }, [isCombination, combinationComputed.stages, combinationStages]);
+
+  // Dynamic Face Velocity Master Lookup for COMBINATION Stage 1 & Stage 2 independently
+  useEffect(() => {
+    if (formData.productType !== 'FILTER' || !isCombination) return;
+
+    [0, 1].forEach((stageIdx) => {
+      const st = combinationStages[stageIdx];
+      const gradeId = st?.filterGrade;
+      const d = Number(st?.filterDepth);
+      if (gradeId && !isNaN(d) && d > 0) {
+        const reqId = ++comboLookupRefs.current[stageIdx];
+        setCombinationStages((prev) =>
+          prev.map((itemSt, i) =>
+            i === stageIdx
+              ? { ...itemSt, isFetchingFv: true, ambiguityError: '', matchedFaceVelocityConfig: null, faceVelocity: '', faceVelocityMaster: '' }
+              : itemSt
+          )
+        );
+        triggerLookupFaceVelocity({ filterGrade: gradeId, depth: d })
+          .unwrap()
+          .then((res) => {
+            if (reqId !== comboLookupRefs.current[stageIdx]) return;
+            setCombinationStages((prev) =>
+              prev.map((itemSt, i) => {
+                if (i !== stageIdx) return itemSt;
+                if (res?.ambiguous) {
+                  return {
+                    ...itemSt,
+                    isFetchingFv: false,
+                    lookupAttempted: true,
+                    ambiguityError: res.message || 'Multiple overlapping Face Velocity Master ranges found.',
+                    matchedFaceVelocityConfig: null,
+                    faceVelocity: '',
+                    faceVelocityMaster: '',
+                  };
+                }
+                if (res?.matched && res?.configuration) {
+                  return {
+                    ...itemSt,
+                    isFetchingFv: false,
+                    lookupAttempted: true,
+                    ambiguityError: '',
+                    matchedFaceVelocityConfig: res.configuration,
+                    faceVelocity: res.configuration.faceVelocity,
+                    faceVelocityMaster: res.configuration._id,
+                  };
+                }
+                return {
+                  ...itemSt,
+                  isFetchingFv: false,
+                  lookupAttempted: true,
+                  ambiguityError: '',
+                  matchedFaceVelocityConfig: null,
+                  faceVelocity: '',
+                  faceVelocityMaster: '',
+                };
+              })
+            );
+          })
+          .catch((err) => {
+            if (reqId !== comboLookupRefs.current[stageIdx]) return;
+            const errMsg = err?.data?.message || err?.message || '';
+            setCombinationStages((prev) =>
+              prev.map((itemSt, i) =>
+                i === stageIdx
+                  ? {
+                      ...itemSt,
+                      isFetchingFv: false,
+                      lookupAttempted: true,
+                      ambiguityError: errMsg.toLowerCase().includes('multiple matching') ? errMsg : '',
+                      matchedFaceVelocityConfig: null,
+                      faceVelocity: '',
+                      faceVelocityMaster: '',
+                    }
+                  : itemSt
+              )
+            );
+          });
+      } else {
+        comboLookupRefs.current[stageIdx]++;
+        setCombinationStages((prev) =>
+          prev.map((itemSt, i) =>
+            i === stageIdx && (itemSt.matchedFaceVelocityConfig || itemSt.faceVelocity || itemSt.ambiguityError || itemSt.lookupAttempted || itemSt.isFetchingFv)
+              ? {
+                  ...itemSt,
+                  isFetchingFv: false,
+                  lookupAttempted: false,
+                  ambiguityError: '',
+                  matchedFaceVelocityConfig: null,
+                  faceVelocity: '',
+                  faceVelocityMaster: '',
+                }
+              : itemSt
+          )
+        );
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    formData.productType,
+    isCombination,
+    combinationStages[0]?.filterGrade,
+    combinationStages[0]?.filterDepth,
+    combinationStages[1]?.filterGrade,
+    combinationStages[1]?.filterDepth,
+    triggerLookupFaceVelocity,
+  ]);
+
+  // Dynamic Face Velocity Master Lookup (NORMAL & CARTRIDGE filters):
+  // - NORMAL (BOX / FLANGE): query by filterGrade and filterDepth
+  // - CARTRIDGE (DIN / LUG): query by filterGrade and filterLength (Length / Height), optional where applicable
+  useEffect(() => {
+    if (formData.productType !== 'FILTER' || isCombination) return;
 
     const gradeId = formData.filterGrade;
     const d = isCartridge ? Number(formData.filterLength) : Number(formData.filterDepth);
@@ -1225,6 +1588,7 @@ const ItemFormModal = ({
     formData.filterDepth,
     formData.filterLength,
     isCartridge,
+    isCombination,
     triggerLookupFaceVelocity,
   ]);
 
@@ -1303,14 +1667,136 @@ const ItemFormModal = ({
     }));
 
     if (pType !== 'FILTER') {
+      setSelectedFilterType('NORMAL');
       setFilterType('');
       setSelectedMicron('');
       setSelectedTempRangeId('');
     } else if (!isEditMode && !filterType) {
+      setSelectedFilterType((prev) => prev || 'NORMAL');
       setFilterType('');
-      setFormData((prev) => ({ ...prev, filterType: '', constructionType: '' }));
+      setFormData((prev) => ({ ...prev, filterType: 'NORMAL', constructionType: '' }));
     }
 
+    setErrorMessage('');
+  };
+
+  // Step 2: Select Filter Type ('NORMAL' | 'CARTRIDGE' | 'COMBINATION')
+  // Updates Step 3 construction options & dimension fields
+  const handleFilterTypeSelect = (nextFilterType) => {
+    const norm = normalizeFilterTypeValue(nextFilterType);
+    const allowedConst = CONSTRUCTION_BY_FILTER_TYPE[norm] || ['BOX', 'FLANGE'];
+    const keepCurrentConst = allowedConst.includes(filterType) ? filterType : '';
+
+    setSelectedFilterType(norm);
+    setFilterType(keepCurrentConst);
+    setMatchedFaceVelocityConfig(null);
+    setFaceVelocityLookupAttempted(false);
+    setFaceVelocityAmbiguityError('');
+    setFormData((prev) => ({
+      ...prev,
+      filterType: norm,
+      constructionType: keepCurrentConst,
+      flangeType: keepCurrentConst === 'FLANGE' ? prev.flangeType : '',
+      filterGradeVariant: '',
+      noOfFolds: '',
+      drawing: '',
+      drawingSnapshot: null,
+      outerDiameter: '',
+      innerDiameter: '',
+      filterLength: '',
+      filterWidth: '',
+      filterDepth: '',
+      faceVelocity: '',
+      faceVelocityMaster: '',
+      cfm: '',
+    }));
+    if (norm !== 'COMBINATION') {
+      setCombinationStages([createEmptyCombinationStage(1), createEmptyCombinationStage(2)]);
+    }
+    setErrorMessage('');
+  };
+
+  // Combination Stage Grade & Micron handlers
+  const handleComboGradeSelect = (stageIdx, gradeId) => {
+    const fg = filterGrades.find((f) => String(f._id) === String(gradeId));
+    const extractedMicron = fg ? getMicronForGrade(gradeId) : '';
+    setCombinationStages((prev) =>
+      prev.map((st, idx) => {
+        if (idx !== stageIdx) return st;
+        return {
+          ...st,
+          filterGrade: gradeId || '',
+          selectedMicron: extractedMicron || '',
+          isGradeMicronLocked: Boolean(gradeId && extractedMicron),
+          filterGradeVariant: '',
+          media: '',
+        };
+      })
+    );
+    if (stageIdx === 0) {
+      setFormData((prev) => ({ ...prev, drawing: '', drawingSnapshot: null }));
+    }
+    setErrorMessage('');
+  };
+
+  const handleComboMicronSelect = (stageIdx, micronVal) => {
+    if (!micronVal) {
+      setCombinationStages((prev) =>
+        prev.map((st, idx) =>
+          idx === stageIdx ? { ...st, filterGrade: '', selectedMicron: '', isGradeMicronLocked: false, filterGradeVariant: '', media: '' } : st
+        )
+      );
+      setErrorMessage('');
+      return;
+    }
+    const matchingGrades = filterGrades.filter((fg) => getMicronForGrade(fg._id) === micronVal);
+    setCombinationStages((prev) =>
+      prev.map((st, idx) => {
+        if (idx !== stageIdx) return st;
+        if (matchingGrades.length > 0) {
+          const alreadyMatches = matchingGrades.some((fg) => String(fg._id) === String(st.filterGrade));
+          const target = alreadyMatches ? st.filterGrade : matchingGrades[0]._id;
+          return {
+            ...st,
+            filterGrade: target,
+            selectedMicron: micronVal,
+            isGradeMicronLocked: true,
+            filterGradeVariant: '',
+            media: '',
+          };
+        }
+        return { ...st, selectedMicron: micronVal, isGradeMicronLocked: false };
+      })
+    );
+    setErrorMessage('');
+  };
+
+  const handleComboResetGradeMicron = (stageIdx) => {
+    setCombinationStages((prev) =>
+      prev.map((st, idx) =>
+        idx === stageIdx ? { ...st, filterGrade: '', selectedMicron: '', isGradeMicronLocked: false, filterGradeVariant: '', media: '' } : st
+      )
+    );
+    setErrorMessage('');
+  };
+
+  const updateCombinationStageField = (stageIdx, field, value) => {
+    setCombinationStages((prev) =>
+      prev.map((st, idx) => {
+        if (idx !== stageIdx) return st;
+        if (field === 'filterGradeVariant') {
+          const stageConst = combinationComputed.stages[stageIdx]?.stageConst || (filterType || 'BOX');
+          const varOpts = buildStageVariantOptions(st.filterGrade, stageConst);
+          const matchedVar = varOpts.find((vo) => vo.key === value)?.variant || null;
+          return {
+            ...st,
+            filterGradeVariant: value,
+            media: matchedVar?.media || st.media || '',
+          };
+        }
+        return { ...st, [field]: value };
+      })
+    );
     setErrorMessage('');
   };
 
@@ -1399,14 +1885,14 @@ const ItemFormModal = ({
     setErrorMessage('');
   };
 
-  // Section 3.3: Construction Type Selection (BOX vs FLANGE)
-  // Updates item code prefix: BOX -> NFB series, FLANGE -> NFF series
+  // Section 3.3: Construction Type Selection (BOX / FLANGE for NORMAL & COMBINATION; DIN / LUG for CARTRIDGE)
+  // Updates item code prefix: BOX -> NFB, FLANGE -> NFF, DIN -> NFD, LUG -> NFL
   // Dependent Grade Variant is cleared when construction type changes
   const handleConstructionSelect = (type) => {
     setFilterType(type);
     setFormData(prev => ({
       ...prev,
-      filterType: type,
+      filterType: selectedFilterType,
       constructionType: type,
       flangeType: type === 'FLANGE' ? prev.flangeType : '',
       filterGradeVariant: '',
@@ -1748,6 +2234,9 @@ const ItemFormModal = ({
       if (!formData.inventoryUom) {
         return 'Inventory UOM is required.';
       }
+      if (isFilter && !selectedFilterType) {
+        return 'Filter Type (NORMAL FILTER, CARTRIDGE FILTER, or COMBINATION FILTER) is required.';
+      }
       if (formData.productType === 'RAW_ITEM') {
         const qtyPerPurCheck = validateItemPerPurchaseUnit(formData.itemPerPurchaseUnit);
         if (!qtyPerPurCheck.valid) {
@@ -1768,22 +2257,12 @@ const ItemFormModal = ({
 
     if (step === 3) {
       if (isFilter) {
-        // Step 3: Filter Configuration Validation
-        // Sequence: Grade -> Temperature Range -> Construction Type -> Compatible Grade Variant -> Gasket -> Bonding -> MOC -> Dimensions
-        if (!formData.filterGrade) {
-          return 'Filter Grade is required.';
-        }
         if (!formData.temperatureRange && !formData.temperatureRating && !selectedTempRangeId) {
           return 'Operating Temperature Range is required.';
         }
-        if (!filterType) {
-          return 'Filter Construction Type (BOX, FLANGE, CARTRIDGE, or COMBINATION) is required.';
-        }
-        if (variantOptions.length === 0) {
-          return 'No compatible Grade Variant exists for the selected Grade, Temperature, and Construction Type.';
-        }
-        if (!formData.filterGradeVariant) {
-          return 'Please select a compatible Grade Variant before proceeding.';
+        const allowedConsts = CONSTRUCTION_BY_FILTER_TYPE[selectedFilterType] || ['BOX', 'FLANGE'];
+        if (!filterType || !allowedConsts.includes(filterType)) {
+          return `Filter Construction Type (${allowedConsts.join(' or ')}) is required for ${FILTER_TYPE_MAP[selectedFilterType]?.label || selectedFilterType}.`;
         }
         if (!formData.gasketMoc) {
           return 'Gasket MOC is required (EPDM or Glass Fiber Pad).';
@@ -1793,6 +2272,54 @@ const ItemFormModal = ({
         }
         if (!formData.moc) {
           return 'Material of Construction (MOC) is required (Aluminium, SS304, or SS316).';
+        }
+
+        if (isCombination) {
+          for (let i = 0; i < 2; i++) {
+            const st = combinationComputed.stages[i];
+            if (!st?.filterGrade) {
+              return `Stage ${i + 1}: Filter Grade is required.`;
+            }
+            if ((st.variantOptions || []).length === 0) {
+              return `Stage ${i + 1}: No compatible Grade Variant exists for the selected Grade, Temperature, and ${st.stageConst} construction.`;
+            }
+            if (!st.filterGradeVariant) {
+              return `Stage ${i + 1}: Please select a compatible Grade Variant.`;
+            }
+            if (!String(st.media || '').trim()) {
+              return `Stage ${i + 1}: Filter Media is required.`;
+            }
+            if (!st.outerLength || st.outerLength <= 0 || !st.outerWidth || st.outerWidth <= 0 || !st.outerDepth || st.outerDepth <= 0) {
+              return `Stage ${i + 1}: Length, Breadth, and Depth must be positive numbers in MM.`;
+            }
+            if (st.validationError) {
+              return st.validationError;
+            }
+            if (st.isFetchingFv) {
+              return `Stage ${i + 1}: Searching Face Velocity Master configuration... Please wait.`;
+            }
+            if (st.ambiguityError) {
+              return `Stage ${i + 1}: ${st.ambiguityError}`;
+            }
+            if (!st.matchedFaceVelocityConfig || !st.faceVelocityMaster || !st.faceVelocity) {
+              return `Stage ${i + 1}: No matching Face Velocity Master configuration found for the selected Grade and Depth.`;
+            }
+          }
+          if (!formData.drawing) {
+            return `A compatible ${filterType || 'Engineering'} Drawing must be selected.`;
+          }
+          return null;
+        }
+
+        // Single-stage (NORMAL or CARTRIDGE) validation
+        if (!formData.filterGrade) {
+          return 'Filter Grade is required.';
+        }
+        if (variantOptions.length === 0) {
+          return 'No compatible Grade Variant exists for the selected Grade, Temperature, and Construction Type.';
+        }
+        if (!formData.filterGradeVariant) {
+          return 'Please select a compatible Grade Variant before proceeding.';
         }
         if (isCartridge) {
           if (formData.outerDiameter === '' || Number(formData.outerDiameter) <= 0 || isNaN(Number(formData.outerDiameter))) {
@@ -1821,19 +2348,13 @@ const ItemFormModal = ({
           }
         } else {
           if (formData.filterLength === '' || Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength))) {
-            return isCombination
-              ? 'Overall Length must be a positive number in MM.'
-              : 'Outer Filter Length must be a positive number in MM.';
+            return 'Outer Filter Length must be a positive number in MM.';
           }
           if (formData.filterWidth === '' || Number(formData.filterWidth) <= 0 || isNaN(Number(formData.filterWidth))) {
-            return isCombination
-              ? 'Overall Breadth must be a positive number in MM.'
-              : 'Outer Filter Width must be a positive number in MM.';
+            return 'Outer Filter Width must be a positive number in MM.';
           }
           if (formData.filterDepth === '' || Number(formData.filterDepth) <= 0 || isNaN(Number(formData.filterDepth))) {
-            return isCombination
-              ? 'Overall Depth must be a positive number in MM.'
-              : 'Outer Filter Depth must be a positive number in MM.';
+            return 'Outer Filter Depth must be a positive number in MM.';
           }
           if (isFlange) {
             if (Number(formData.filterLength) <= 60) {
@@ -1929,20 +2450,15 @@ const ItemFormModal = ({
     }
 
     if (formData.productType === 'FILTER') {
-      if (!formData.filterGrade) {
-        return 'Filter Grade is required.';
+      if (!selectedFilterType) {
+        return 'Filter Type is required.';
       }
       if (!formData.temperatureRange && !formData.temperatureRating && !selectedTempRangeId) {
         return 'Operating Temperature Range is required.';
       }
+      const allowedConsts = CONSTRUCTION_BY_FILTER_TYPE[selectedFilterType] || ['BOX', 'FLANGE'];
       if (!filterType && !formData.constructionType) {
-        return 'Filter Construction Type (BOX, FLANGE, CARTRIDGE, or COMBINATION) is required.';
-      }
-      if (variantOptions.length === 0) {
-        return 'No compatible Grade Variant exists for the selected Grade, Temperature, and Construction Type.';
-      }
-      if (!formData.filterGradeVariant) {
-        return 'Please select a compatible Grade Variant before proceeding.';
+        return `Filter Construction Type (${allowedConsts.join(' or ')}) is required.`;
       }
       if (!formData.gasketMoc || (formData.gasketMoc === 'OTHER' && !formData.customGasketMoc?.trim())) {
         return 'Gasket MOC is required.';
@@ -1950,56 +2466,86 @@ const ItemFormModal = ({
       if (!formData.bonding?.trim()) {
         return 'Bonding Adhesive is required.';
       }
-      if (isCartridge) {
-        if (formData.outerDiameter !== '' && (Number(formData.outerDiameter) <= 0 || isNaN(Number(formData.outerDiameter)))) {
-          return 'Outer Diameter must be a positive number in MM.';
-        }
-        if (formData.innerDiameter !== '' && (Number(formData.innerDiameter) <= 0 || isNaN(Number(formData.innerDiameter)))) {
-          return 'Inner Diameter / Core Diameter must be a positive number in MM.';
-        }
-        if (
-          formData.outerDiameter !== '' &&
-          formData.innerDiameter !== '' &&
-          Number(formData.innerDiameter) >= Number(formData.outerDiameter)
-        ) {
-          return 'Inner Diameter / Core Diameter must be less than Outer Diameter.';
-        }
-        if (formData.filterLength !== '' && (Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength)))) {
-          return 'Length / Height must be a positive number in MM.';
-        }
-        if (formData.faceVelocity !== '' && (Number(formData.faceVelocity) <= 0 || isNaN(Number(formData.faceVelocity)))) {
-          return 'Face / Media Velocity must be a positive number in FPM.';
-        }
-        if (formData.cfm !== '' && (Number(formData.cfm) <= 0 || isNaN(Number(formData.cfm)))) {
-          return 'Airflow (CFM) must be a positive number.';
-        }
-      } else {
-        if (formData.filterLength !== '' && (Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength)))) {
-          return 'Outer Filter Length must be a positive number in MM.';
-        }
-        if (formData.filterWidth !== '' && (Number(formData.filterWidth) <= 0 || isNaN(Number(formData.filterWidth)))) {
-          return 'Outer Filter Width must be a positive number in MM.';
-        }
-        if (formData.filterDepth !== '' && (Number(formData.filterDepth) <= 0 || isNaN(Number(formData.filterDepth)))) {
-          return 'Outer Filter Depth must be a positive number in MM.';
-        }
-        if (isFlange) {
-          if (Number(formData.filterLength) <= 60) {
-            return 'Outer Length must be greater than 60 mm for FLANGE construction to allow for 30 mm flange on each side.';
-          }
-          if (Number(formData.filterWidth) <= 60) {
-            return 'Outer Width must be greater than 60 mm for FLANGE construction to allow for 30 mm flange on each side.';
-          }
-        }
-      }
       if (formData.moc === 'OTHER' && !formData.customMoc?.trim()) {
         return 'Please specify the custom Material of Construction (MOC).';
       }
-      if (faceVelocityAmbiguityError) {
-        return faceVelocityAmbiguityError;
-      }
-      if (!isCartridge && (!formData.faceVelocityMaster || !formData.faceVelocity || !matchedFaceVelocityConfig)) {
-        return 'No matching Face Velocity Master configuration found for the selected Filter Grade and dimensions/depth. Please update Face Velocity Master or correct the filter dimensions.';
+
+      if (isCombination) {
+        for (let i = 0; i < 2; i++) {
+          const st = combinationComputed.stages[i];
+          if (!st?.filterGrade) return `Stage ${i + 1}: Filter Grade is required.`;
+          if ((st.variantOptions || []).length === 0) {
+            return `Stage ${i + 1}: No compatible Grade Variant exists for this stage configuration.`;
+          }
+          if (!st.filterGradeVariant) return `Stage ${i + 1}: Please select a compatible Grade Variant.`;
+          if (!String(st.media || '').trim()) return `Stage ${i + 1}: Filter Media is required.`;
+          if (!st.outerLength || !st.outerWidth || !st.outerDepth) {
+            return `Stage ${i + 1}: Length, Breadth, and Depth are required in MM.`;
+          }
+          if (st.validationError) return st.validationError;
+          if (st.ambiguityError) return `Stage ${i + 1}: ${st.ambiguityError}`;
+          if (!st.matchedFaceVelocityConfig || !st.faceVelocityMaster || !st.faceVelocity) {
+            return `Stage ${i + 1}: No matching Face Velocity Master configuration found for Stage ${i + 1}.`;
+          }
+        }
+      } else {
+        if (!formData.filterGrade) {
+          return 'Filter Grade is required.';
+        }
+        if (variantOptions.length === 0) {
+          return 'No compatible Grade Variant exists for the selected Grade, Temperature, and Construction Type.';
+        }
+        if (!formData.filterGradeVariant) {
+          return 'Please select a compatible Grade Variant before proceeding.';
+        }
+        if (isCartridge) {
+          if (formData.outerDiameter !== '' && (Number(formData.outerDiameter) <= 0 || isNaN(Number(formData.outerDiameter)))) {
+            return 'Outer Diameter must be a positive number in MM.';
+          }
+          if (formData.innerDiameter !== '' && (Number(formData.innerDiameter) <= 0 || isNaN(Number(formData.innerDiameter)))) {
+            return 'Inner Diameter / Core Diameter must be a positive number in MM.';
+          }
+          if (
+            formData.outerDiameter !== '' &&
+            formData.innerDiameter !== '' &&
+            Number(formData.innerDiameter) >= Number(formData.outerDiameter)
+          ) {
+            return 'Inner Diameter / Core Diameter must be less than Outer Diameter.';
+          }
+          if (formData.filterLength !== '' && (Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength)))) {
+            return 'Length / Height must be a positive number in MM.';
+          }
+          if (formData.faceVelocity !== '' && (Number(formData.faceVelocity) <= 0 || isNaN(Number(formData.faceVelocity)))) {
+            return 'Face / Media Velocity must be a positive number in FPM.';
+          }
+          if (formData.cfm !== '' && (Number(formData.cfm) <= 0 || isNaN(Number(formData.cfm)))) {
+            return 'Airflow (CFM) must be a positive number.';
+          }
+        } else {
+          if (formData.filterLength !== '' && (Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength)))) {
+            return 'Outer Filter Length must be a positive number in MM.';
+          }
+          if (formData.filterWidth !== '' && (Number(formData.filterWidth) <= 0 || isNaN(Number(formData.filterWidth)))) {
+            return 'Outer Filter Width must be a positive number in MM.';
+          }
+          if (formData.filterDepth !== '' && (Number(formData.filterDepth) <= 0 || isNaN(Number(formData.filterDepth)))) {
+            return 'Outer Filter Depth must be a positive number in MM.';
+          }
+          if (isFlange) {
+            if (Number(formData.filterLength) <= 60) {
+              return 'Outer Length must be greater than 60 mm for FLANGE construction to allow for 30 mm flange on each side.';
+            }
+            if (Number(formData.filterWidth) <= 60) {
+              return 'Outer Width must be greater than 60 mm for FLANGE construction to allow for 30 mm flange on each side.';
+            }
+          }
+        }
+        if (faceVelocityAmbiguityError) {
+          return faceVelocityAmbiguityError;
+        }
+        if (!isCartridge && (!formData.faceVelocityMaster || !formData.faceVelocity || !matchedFaceVelocityConfig)) {
+          return 'No matching Face Velocity Master configuration found for the selected Filter Grade and dimensions/depth. Please update Face Velocity Master or correct the filter dimensions.';
+        }
       }
     }
 
@@ -2216,6 +2762,28 @@ const ItemFormModal = ({
 
       const effectiveTempRange = formData.temperatureRange || (typeof formData.temperatureRating === 'string' ? formData.temperatureRating : '') || (selectedTempRangeId ? TEMPERATURE_RANGE_OPTIONS.find(r => r.id === selectedTempRangeId)?.rangeLabel : '');
 
+      const primaryComboStage = isCombination ? (combinationComputed.stages[combinationComputed.primaryIndex] || combinationComputed.stages[0]) : null;
+      const comboStagesPayload = isCombination
+        ? combinationComputed.stages.map((st, idx) => ({
+            stageNumber: idx + 1,
+            filterGrade: st.filterGrade || null,
+            filterGradeVariant: st.filterGradeVariant || '',
+            micronRating: st.selectedMicron || '',
+            media: String(st.media || '').trim(),
+            constructionType: st.stageConst,
+            outerLength: st.outerLength,
+            outerWidth: st.outerWidth,
+            outerDepth: st.outerDepth,
+            innerLength: st.innerLength,
+            innerWidth: st.innerWidth,
+            innerDepth: st.innerDepth,
+            faceVelocity: st.faceVelocity !== '' ? Number(st.faceVelocity) : null,
+            faceVelocityMaster: st.faceVelocityMaster || null,
+            cfm: st.cfm,
+            noOfFolds: st.selectedVariantObj?.noOfFolds || '',
+          }))
+        : [];
+
       const submitPayload = {
         itemCode: isEditMode ? formData.itemCode : (formData.itemCode === 'AUTO' || !formData.itemCode ? 'AUTO' : formData.itemCode),
         itemName: formData.itemName.trim(),
@@ -2238,50 +2806,102 @@ const ItemFormModal = ({
         description: formData.description?.trim() || '',
         status: formData.status || 'active',
         // Filter specific fields
-        filterType: formData.productType === 'FILTER' ? filterType : '',
+        filterType: formData.productType === 'FILTER' ? selectedFilterType : '',
         constructionType: formData.productType === 'FILTER' ? filterType : '',
-        filterGrade: formData.productType === 'FILTER' && formData.filterGrade ? formData.filterGrade : null,
-        filterGradeVariant: formData.productType === 'FILTER' ? formData.filterGradeVariant : '',
-        micronRating: formData.productType === 'FILTER' ? (selectedMicron || '') : '',
+        combinationStages: formData.productType === 'FILTER' && isCombination ? comboStagesPayload : [],
+        filterGrade: formData.productType === 'FILTER'
+          ? (isCombination ? (primaryComboStage?.filterGrade || null) : (formData.filterGrade || null))
+          : null,
+        filterGradeVariant: formData.productType === 'FILTER'
+          ? (isCombination ? (primaryComboStage?.filterGradeVariant || '') : formData.filterGradeVariant)
+          : '',
+        micronRating: formData.productType === 'FILTER'
+          ? (isCombination ? (combinationComputed.combinedMicron || '') : (selectedMicron || ''))
+          : '',
+        media: formData.productType === 'FILTER'
+          ? (isCombination ? (combinationComputed.combinedMedia || '') : (selectedVariantObj?.media || ''))
+          : '',
         drawing: formData.productType === 'FILTER' && formData.drawing ? formData.drawing : null,
         drawingSnapshot: formData.productType === 'FILTER' ? formData.drawingSnapshot : null,
         outerDiameter: (formData.productType === 'FILTER' && isCartridge && formData.outerDiameter !== '') ? Number(formData.outerDiameter) : null,
         innerDiameter: (formData.productType === 'FILTER' && isCartridge && formData.innerDiameter !== '') ? Number(formData.innerDiameter) : null,
-        outerLength: formData.productType === 'FILTER' && formData.filterLength !== '' ? Number(formData.filterLength) : null,
-        outerWidth: (formData.productType === 'FILTER' && !isCartridge && formData.filterWidth !== '') ? Number(formData.filterWidth) : null,
-        outerDepth: (formData.productType === 'FILTER' && !isCartridge && formData.filterDepth !== '') ? Number(formData.filterDepth) : null,
-        innerLength: formData.productType === 'FILTER' && calculatedInnerDimensions.innerLength !== null ? Number(calculatedInnerDimensions.innerLength) : null,
-        innerWidth: (formData.productType === 'FILTER' && !isCartridge && calculatedInnerDimensions.innerWidth !== null) ? Number(calculatedInnerDimensions.innerWidth) : null,
-        innerDepth: (formData.productType === 'FILTER' && !isCartridge && calculatedInnerDimensions.innerDepth !== null) ? Number(calculatedInnerDimensions.innerDepth) : null,
-        filterLength: formData.productType === 'FILTER' && calculatedInnerDimensions.innerLength !== null ? Number(calculatedInnerDimensions.innerLength) : (formData.filterLength !== '' ? Number(formData.filterLength) : null),
-        filterWidth: (formData.productType === 'FILTER' && !isCartridge) ? (calculatedInnerDimensions.innerWidth !== null ? Number(calculatedInnerDimensions.innerWidth) : (formData.filterWidth !== '' ? Number(formData.filterWidth) : null)) : null,
-        filterDepth: (formData.productType === 'FILTER' && !isCartridge) ? (calculatedInnerDimensions.innerDepth !== null ? Number(calculatedInnerDimensions.innerDepth) : (formData.filterDepth !== '' ? Number(formData.filterDepth) : null)) : null,
-        faceVelocity: formData.productType === 'FILTER' && formData.faceVelocity !== '' ? Number(formData.faceVelocity) : null,
-        faceVelocityMaster: formData.productType === 'FILTER' && formData.faceVelocityMaster ? formData.faceVelocityMaster : null,
+        outerLength: formData.productType === 'FILTER'
+          ? (isCombination ? primaryComboStage?.outerLength ?? null : (formData.filterLength !== '' ? Number(formData.filterLength) : null))
+          : null,
+        outerWidth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.outerWidth ?? null : (formData.filterWidth !== '' ? Number(formData.filterWidth) : null))
+          : null,
+        outerDepth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.outerDepth ?? null : (formData.filterDepth !== '' ? Number(formData.filterDepth) : null))
+          : null,
+        innerLength: formData.productType === 'FILTER'
+          ? (isCombination ? primaryComboStage?.innerLength ?? null : (calculatedInnerDimensions.innerLength !== null ? Number(calculatedInnerDimensions.innerLength) : null))
+          : null,
+        innerWidth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.innerWidth ?? null : (calculatedInnerDimensions.innerWidth !== null ? Number(calculatedInnerDimensions.innerWidth) : null))
+          : null,
+        innerDepth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.innerDepth ?? null : (calculatedInnerDimensions.innerDepth !== null ? Number(calculatedInnerDimensions.innerDepth) : null))
+          : null,
+        filterLength: formData.productType === 'FILTER'
+          ? (isCombination ? primaryComboStage?.innerLength ?? null : (calculatedInnerDimensions.innerLength !== null ? Number(calculatedInnerDimensions.innerLength) : (formData.filterLength !== '' ? Number(formData.filterLength) : null)))
+          : null,
+        filterWidth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.innerWidth ?? null : (calculatedInnerDimensions.innerWidth !== null ? Number(calculatedInnerDimensions.innerWidth) : (formData.filterWidth !== '' ? Number(formData.filterWidth) : null)))
+          : null,
+        filterDepth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.innerDepth ?? null : (calculatedInnerDimensions.innerDepth !== null ? Number(calculatedInnerDimensions.innerDepth) : (formData.filterDepth !== '' ? Number(formData.filterDepth) : null)))
+          : null,
+        faceVelocity: formData.productType === 'FILTER'
+          ? (isCombination ? (primaryComboStage?.faceVelocity !== '' ? Number(primaryComboStage.faceVelocity) : null) : (formData.faceVelocity !== '' ? Number(formData.faceVelocity) : null))
+          : null,
+        faceVelocityMaster: formData.productType === 'FILTER'
+          ? (isCombination ? (primaryComboStage?.faceVelocityMaster || null) : (formData.faceVelocityMaster || null))
+          : null,
         pleatsPerFeet: formData.productType === 'FILTER' && formData.pleatsPerFeet !== '' ? Number(formData.pleatsPerFeet) : null,
         filtrationArea: formData.productType === 'FILTER' && formData.filtrationArea !== '' ? Number(formData.filtrationArea) : null,
-        cfm: formData.productType === 'FILTER' ? calculatedCfm : null,
+        cfm: formData.productType === 'FILTER'
+          ? (isCombination ? (primaryComboStage?.cfm ?? null) : calculatedCfm)
+          : null,
         moc: formData.productType === 'FILTER'
           ? (formData.moc || '')
           : (formData.productType === 'RAW_ITEM' ? (formData.moc || '') : ''),
         mocMaster: formData.productType === 'RAW_ITEM' && formData.mocMaster ? formData.mocMaster : null,
         bonding: formData.productType === 'FILTER' ? (formData.bonding || '') : '',
         gasketMoc: formData.productType === 'FILTER' ? effectiveGasketMoc : '',
-        noOfFolds: formData.productType === 'FILTER' ? (selectedVariantObj?.noOfFolds || formData.noOfFolds || '') : '',
+        noOfFolds: formData.productType === 'FILTER'
+          ? (isCombination ? (primaryComboStage?.selectedVariantObj?.noOfFolds || '') : (selectedVariantObj?.noOfFolds || formData.noOfFolds || ''))
+          : '',
         // Store temperature range as the range itself (e.g. 20–70 °C), NOT converted to a number
         temperatureRating: formData.productType === 'FILTER' ? (effectiveTempRange || formData.temperatureRating || '') : null,
         temperatureRange: formData.productType === 'FILTER' ? (effectiveTempRange || '') : '',
-        overallLength: formData.productType === 'FILTER' && formData.filterLength !== '' ? Number(formData.filterLength) : null,
-        overallWidth: (formData.productType === 'FILTER' && !isCartridge && formData.filterWidth !== '') ? Number(formData.filterWidth) : null,
-        overallDepth: (formData.productType === 'FILTER' && !isCartridge && formData.filterDepth !== '') ? Number(formData.filterDepth) : null,
-        overallFlangeLength: (formData.productType === 'FILTER' && filterType === 'FLANGE' && formData.filterLength !== '') ? Number(formData.filterLength) : null,
-        overallFlangeWidth: (formData.productType === 'FILTER' && filterType === 'FLANGE' && formData.filterWidth !== '') ? Number(formData.filterWidth) : null,
-        overallFlangeDepth: (formData.productType === 'FILTER' && filterType === 'FLANGE' && formData.filterDepth !== '') ? Number(formData.filterDepth) : null,
+        overallLength: formData.productType === 'FILTER'
+          ? (isCombination ? primaryComboStage?.outerLength ?? null : (formData.filterLength !== '' ? Number(formData.filterLength) : null))
+          : null,
+        overallWidth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.outerWidth ?? null : (formData.filterWidth !== '' ? Number(formData.filterWidth) : null))
+          : null,
+        overallDepth: (formData.productType === 'FILTER' && !isCartridge)
+          ? (isCombination ? primaryComboStage?.outerDepth ?? null : (formData.filterDepth !== '' ? Number(formData.filterDepth) : null))
+          : null,
+        overallFlangeLength: (formData.productType === 'FILTER' && filterType === 'FLANGE')
+          ? (isCombination ? primaryComboStage?.outerLength ?? null : (formData.filterLength !== '' ? Number(formData.filterLength) : null))
+          : null,
+        overallFlangeWidth: (formData.productType === 'FILTER' && filterType === 'FLANGE')
+          ? (isCombination ? primaryComboStage?.outerWidth ?? null : (formData.filterWidth !== '' ? Number(formData.filterWidth) : null))
+          : null,
+        overallFlangeDepth: (formData.productType === 'FILTER' && filterType === 'FLANGE')
+          ? (isCombination ? primaryComboStage?.outerDepth ?? null : (formData.filterDepth !== '' ? Number(formData.filterDepth) : null))
+          : null,
         overallBoxConstruction: formData.productType === 'FILTER'
-          ? (calculatedInnerDimensions.summaryOuter !== '—' ? calculatedInnerDimensions.summaryOuter : '')
+          ? (isCombination
+            ? (combinationComputed.summaryOuter !== '—' ? combinationComputed.summaryOuter : '')
+            : (calculatedInnerDimensions.summaryOuter !== '—' ? calculatedInnerDimensions.summaryOuter : ''))
           : '',
         boxConstruction: formData.productType === 'FILTER'
-          ? (calculatedInnerDimensions.summaryOuter !== '—' ? calculatedInnerDimensions.summaryOuter : '')
+          ? (isCombination
+            ? (combinationComputed.summaryOuter !== '—' ? combinationComputed.summaryOuter : '')
+            : (calculatedInnerDimensions.summaryOuter !== '—' ? calculatedInnerDimensions.summaryOuter : ''))
           : '',
         imageUrl: formData.imageUrl || '',
         imagePublicId: formData.imagePublicId || '',
@@ -2485,10 +3105,23 @@ const ItemFormModal = ({
       return !formData.productType || (!isEditMode && isPurchaser && formData.productType !== 'RAW_ITEM');
     }
     if (currentStep === 2) {
-      return !formData.itemName?.trim() || !formData.itemCategory || !formData.inventoryUom;
+      if (!formData.itemName?.trim() || !formData.itemCategory || !formData.inventoryUom) return true;
+      if (isFilter && !selectedFilterType) return true;
+      return false;
     }
     if (currentStep === 3 && isFilter) {
       if (!filterType) return true;
+      if (isCombination) {
+        if (combinationComputed.validationError) return true;
+        for (let i = 0; i < 2; i++) {
+          const st = combinationComputed.stages[i];
+          if (!st?.filterGrade) return true;
+          if (!st.outerLength || st.outerLength <= 0 || !st.outerWidth || st.outerWidth <= 0 || !st.outerDepth || st.outerDepth <= 0) return true;
+          if (st.isFetchingFv || st.ambiguityError) return true;
+          if (!st.matchedFaceVelocityConfig || !st.faceVelocityMaster || !st.faceVelocity) return true;
+        }
+        return false;
+      }
       if (!formData.filterGrade) return true;
       if (calculatedInnerDimensions.validationError) return true;
       if (isCartridge) {
@@ -2523,10 +3156,13 @@ const ItemFormModal = ({
     formData.itemCategory,
     formData.inventoryUom,
     isFilter,
+    selectedFilterType,
     filterType,
     formData.filterGrade,
     formData.constructionType,
     isCartridge,
+    isCombination,
+    combinationComputed,
     isFlange,
     calculatedInnerDimensions.validationError,
     formData.outerDiameter,
@@ -2798,6 +3434,72 @@ const ItemFormModal = ({
                 </FormField>
               </div>
 
+              {/* Filter Type Selection (NORMAL FILTER, CARTRIDGE FILTER, COMBINATION FILTER) */}
+              {isFilter && (
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                      <span>Filter Type</span>
+                      <span className="text-red-500 font-bold">*</span>
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      Determines construction options & dimensions
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {FILTER_TYPE_OPTIONS.map((ftOpt) => {
+                      const isFtSelected = selectedFilterType === ftOpt.id;
+                      const FtIcon = ftOpt.id === 'CARTRIDGE' ? Disc : ftOpt.id === 'COMBINATION' ? Layers : Filter;
+                      const ftColors = {
+                        blue: {
+                          activeCard: 'border-blue-600 bg-blue-50/80 shadow-xs ring-1 ring-blue-500/20',
+                          activeIcon: 'bg-blue-600 text-white',
+                        },
+                        purple: {
+                          activeCard: 'border-purple-600 bg-purple-50/80 shadow-xs ring-1 ring-purple-500/20',
+                          activeIcon: 'bg-purple-600 text-white',
+                        },
+                        amber: {
+                          activeCard: 'border-amber-600 bg-amber-50/80 shadow-xs ring-1 ring-amber-500/20',
+                          activeIcon: 'bg-amber-600 text-white',
+                        },
+                      }[ftOpt.color];
+
+                      return (
+                        <button
+                          key={ftOpt.id}
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleFilterTypeSelect(ftOpt.id)}
+                          className={`flex items-start gap-2.5 p-3 rounded-xl border-2 transition-all cursor-pointer text-left ${
+                            isFtSelected
+                              ? ftColors.activeCard
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                              isFtSelected ? ftColors.activeIcon : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            <FtIcon size={16} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-[11.5px] text-slate-900 flex items-center justify-between gap-1">
+                              <span>{ftOpt.label}</span>
+                              {isFtSelected && <CheckCircle2 size={13} className="text-blue-600 shrink-0" />}
+                            </div>
+                            <p className="text-[10.5px] text-slate-500 leading-snug mt-0.5">
+                              {ftOpt.description}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {formData.productType === 'RAW_ITEM' && (
                 <RawMaterialFieldsSection
                   item={item}
@@ -2898,19 +3600,27 @@ const ItemFormModal = ({
                 </span>
               </div>
               <span className="text-[10.5px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded border border-blue-200">
-                Item Group: Filter
+                {FILTER_TYPE_MAP[selectedFilterType]?.label || 'NORMAL FILTER'}
               </span>
             </div>
 
-            {/* 3.1 Grade / Micron Selection (Interconnected & Locked on Mapping) */}
+            {/* 3.1 Grade / Micron Selection */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
                   <ShieldCheck size={15} className="text-blue-600" />
-                  <span>3.1 Grade & Micron Classification</span>
+                  <span>
+                    {isCombination
+                      ? '3.1 Grade & Micron Classification (Two Filter Stages)'
+                      : '3.1 Grade & Micron Classification'}
+                  </span>
                   <span className="text-red-500 font-bold">*</span>
                 </div>
-                {isGradeMicronLocked && formData.filterGrade && selectedMicron ? (
+                {isCombination ? (
+                  <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
+                    Independent Stage 1 & Stage 2 Grades
+                  </span>
+                ) : isGradeMicronLocked && formData.filterGrade && selectedMicron ? (
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
                       <Lock size={10} className="text-emerald-600" />
@@ -2932,110 +3642,181 @@ const ItemFormModal = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {isGradeMicronLocked && formData.filterGrade && selectedMicron ? (
-                  <>
-                    <FormField
-                      label={
-                        <div className="flex items-center justify-between w-full">
-                          <span>Filter Grade</span>
-                          <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
-                            <Lock size={10} className="text-slate-500" /> Locked
+              {isCombination ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {combinationStages.map((stage, sIdx) => {
+                    const stFg = stage.filterGrade ? filterGrades.find((f) => String(f._id) === String(stage.filterGrade)) : null;
+                    return (
+                      <div key={sIdx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                        <div className="flex items-center justify-between border-b border-slate-200/70 pb-1.5">
+                          <span className="text-[11.5px] font-bold text-slate-800">
+                            Stage {sIdx + 1} Grade & Micron
                           </span>
+                          {stage.isGradeMicronLocked && stage.filterGrade && stage.selectedMicron ? (
+                            <button
+                              type="button"
+                              onClick={() => handleComboResetGradeMicron(sIdx)}
+                              disabled={submitting}
+                              className="text-[10.5px] text-blue-600 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw size={10} /> Change
+                            </button>
+                          ) : null}
                         </div>
-                      }
-                      required
-                      helperText="Filter Grade is locked to verified compatible mapping."
-                    >
-                      <div className="h-[38px] w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold text-slate-800 flex items-center justify-between shadow-2xs select-none cursor-not-allowed">
-                        <span className="truncate">
-                          {selectedFg?.filterGrade || 'Selected Grade'} {selectedFg?.eurovent ? `(${selectedFg.eurovent})` : ''}
-                        </span>
-                        <Lock size={13} className="text-slate-400 shrink-0 ml-2" />
-                      </div>
-                    </FormField>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <FormField label={`Stage ${sIdx + 1} Filter Grade`} required>
+                            <Select
+                              value={stage.filterGrade}
+                              onChange={(e) => handleComboGradeSelect(sIdx, e.target.value)}
+                              disabled={submitting || loadingData || (stage.isGradeMicronLocked && Boolean(stage.filterGrade && stage.selectedMicron))}
+                            >
+                              <option value="">-- Select Grade --</option>
+                              {filterGrades.map((fg) => {
+                                const m = getMicronForGrade(fg._id);
+                                return (
+                                  <option key={fg._id} value={fg._id}>
+                                    {fg.filterGrade} {fg.eurovent ? `(${fg.eurovent})` : ''} {m ? `— ${m} µm` : ''}
+                                  </option>
+                                );
+                              })}
+                            </Select>
+                          </FormField>
 
-                    <FormField
-                      label={
-                        <div className="flex items-center justify-between w-full">
-                          <span>Micron Rating</span>
-                          <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
-                            <Lock size={10} className="text-slate-500" /> Locked
-                          </span>
+                          <FormField label={`Stage ${sIdx + 1} Micron Rating`} required>
+                            <Select
+                              value={stage.selectedMicron}
+                              onChange={(e) => handleComboMicronSelect(sIdx, e.target.value)}
+                              disabled={submitting || loadingData || (stage.isGradeMicronLocked && Boolean(stage.filterGrade && stage.selectedMicron))}
+                            >
+                              <option value="">-- Select Micron --</option>
+                              {availableMicrons.map((m) => (
+                                <option key={m} value={m}>
+                                  {m} µm
+                                </option>
+                              ))}
+                            </Select>
+                          </FormField>
                         </div>
-                      }
-                      required
-                      helperText="Micron Rating is locked to verified compatible mapping."
-                    >
-                      <div className="h-[38px] w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold text-slate-800 flex items-center justify-between shadow-2xs select-none cursor-not-allowed">
-                        <span className="truncate font-mono">
-                          {selectedMicron} µm ({selectedMicron} micron)
-                        </span>
-                        <Lock size={13} className="text-slate-400 shrink-0 ml-2" />
+                        {stage.filterGrade && stage.selectedMicron && (
+                          <div className="text-[10.5px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg font-medium flex items-center gap-1.5">
+                            <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
+                            <span>
+                              {stFg?.filterGrade || 'Grade'} ({stFg?.eurovent || 'Eurovent'}) ⟷ <strong>{stage.selectedMicron} µm</strong>
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    </FormField>
-                  </>
-                ) : (
-                  <>
-                    <FormField label="Filter Grade" required helperText="Selecting Grade auto-populates Micron and locks mapping.">
-                      <Select
-                        name="filterGrade"
-                        value={formData.filterGrade}
-                        onChange={(e) => handleGradeSelect(e.target.value)}
-                        disabled={submitting || loadingData}
-                      >
-                        <option value="">-- Select Filter Grade --</option>
-                        {filterGrades.map((fg) => {
-                          const m = getMicronForGrade(fg._id);
-                          return (
-                            <option key={fg._id} value={fg._id}>
-                              {fg.filterGrade} {fg.eurovent ? `(${fg.eurovent})` : ''} {m ? `— ${m} µm` : ''}
-                            </option>
-                          );
-                        })}
-                      </Select>
-                    </FormField>
-
-                    <FormField label="Micron Rating" required helperText="Selecting Micron auto-populates Grade and locks mapping.">
-                      <Select
-                        value={selectedMicron}
-                        onChange={(e) => handleMicronSelect(e.target.value)}
-                        disabled={submitting || loadingData}
-                      >
-                        <option value="">-- Select Micron Rating --</option>
-                        {availableMicrons.map((m) => (
-                          <option key={m} value={m}>
-                            {m} µm ({m} micron)
-                          </option>
-                        ))}
-                      </Select>
-                    </FormField>
-                  </>
-                )}
-              </div>
-
-              {formData.filterGrade && selectedMicron && (
-                <div className="bg-emerald-50/90 border border-emerald-200 text-emerald-950 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] shadow-2xs">
-                  <span className="font-semibold flex items-center gap-1.5">
-                    <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                    Verified Mapping: <strong>{selectedFg?.filterGrade || 'Selected Grade'}</strong> ({selectedFg?.eurovent || 'Eurovent'}) ⟷ <strong>{selectedMicron} µm</strong>
-                  </span>
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <span className="text-emerald-700 font-mono text-[10.5px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200 font-semibold flex items-center gap-1">
-                      <Lock size={10} /> Verified & Locked
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleResetGradeMicron}
-                      disabled={submitting}
-                      className="text-[11px] font-semibold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200 px-2.5 py-1 rounded transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
-                      title="Unlock both fields together to select a different compatible pair"
-                    >
-                      <RotateCcw size={11} className="text-blue-600" />
-                      Reset / Change
-                    </button>
-                  </div>
+                    );
+                  })}
                 </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {isGradeMicronLocked && formData.filterGrade && selectedMicron ? (
+                      <>
+                        <FormField
+                          label={
+                            <div className="flex items-center justify-between w-full">
+                              <span>Filter Grade</span>
+                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
+                                <Lock size={10} className="text-slate-500" /> Locked
+                              </span>
+                            </div>
+                          }
+                          required
+                          helperText="Filter Grade is locked to verified compatible mapping."
+                        >
+                          <div className="h-[38px] w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold text-slate-800 flex items-center justify-between shadow-2xs select-none cursor-not-allowed">
+                            <span className="truncate">
+                              {selectedFg?.filterGrade || 'Selected Grade'} {selectedFg?.eurovent ? `(${selectedFg.eurovent})` : ''}
+                            </span>
+                            <Lock size={13} className="text-slate-400 shrink-0 ml-2" />
+                          </div>
+                        </FormField>
+
+                        <FormField
+                          label={
+                            <div className="flex items-center justify-between w-full">
+                              <span>Micron Rating</span>
+                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
+                                <Lock size={10} className="text-slate-500" /> Locked
+                              </span>
+                            </div>
+                          }
+                          required
+                          helperText="Micron Rating is locked to verified compatible mapping."
+                        >
+                          <div className="h-[38px] w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold text-slate-800 flex items-center justify-between shadow-2xs select-none cursor-not-allowed">
+                            <span className="truncate font-mono">
+                              {selectedMicron} µm ({selectedMicron} micron)
+                            </span>
+                            <Lock size={13} className="text-slate-400 shrink-0 ml-2" />
+                          </div>
+                        </FormField>
+                      </>
+                    ) : (
+                      <>
+                        <FormField label="Filter Grade" required helperText="Selecting Grade auto-populates Micron and locks mapping.">
+                          <Select
+                            name="filterGrade"
+                            value={formData.filterGrade}
+                            onChange={(e) => handleGradeSelect(e.target.value)}
+                            disabled={submitting || loadingData}
+                          >
+                            <option value="">-- Select Filter Grade --</option>
+                            {filterGrades.map((fg) => {
+                              const m = getMicronForGrade(fg._id);
+                              return (
+                                <option key={fg._id} value={fg._id}>
+                                  {fg.filterGrade} {fg.eurovent ? `(${fg.eurovent})` : ''} {m ? `— ${m} µm` : ''}
+                                </option>
+                              );
+                            })}
+                          </Select>
+                        </FormField>
+
+                        <FormField label="Micron Rating" required helperText="Selecting Micron auto-populates Grade and locks mapping.">
+                          <Select
+                            value={selectedMicron}
+                            onChange={(e) => handleMicronSelect(e.target.value)}
+                            disabled={submitting || loadingData}
+                          >
+                            <option value="">-- Select Micron Rating --</option>
+                            {availableMicrons.map((m) => (
+                              <option key={m} value={m}>
+                                {m} µm ({m} micron)
+                              </option>
+                            ))}
+                          </Select>
+                        </FormField>
+                      </>
+                    )}
+                  </div>
+
+                  {formData.filterGrade && selectedMicron && (
+                    <div className="bg-emerald-50/90 border border-emerald-200 text-emerald-950 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] shadow-2xs">
+                      <span className="font-semibold flex items-center gap-1.5">
+                        <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                        Verified Mapping: <strong>{selectedFg?.filterGrade || 'Selected Grade'}</strong> ({selectedFg?.eurovent || 'Eurovent'}) ⟷ <strong>{selectedMicron} µm</strong>
+                      </span>
+                      <div className="flex items-center gap-2 self-end sm:self-auto">
+                        <span className="text-emerald-700 font-mono text-[10.5px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200 font-semibold flex items-center gap-1">
+                          <Lock size={10} /> Verified & Locked
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleResetGradeMicron}
+                          disabled={submitting}
+                          className="text-[11px] font-semibold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200 px-2.5 py-1 rounded transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                          title="Unlock both fields together to select a different compatible pair"
+                        >
+                          <RotateCcw size={11} className="text-blue-600" />
+                          Reset / Change
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -3133,7 +3914,7 @@ const ItemFormModal = ({
               </div>
             </div>
 
-            {/* 3.3 Filter Construction Type (BOX, FLANGE, CARTRIDGE, COMBINATION) */}
+            {/* 3.3 Filter Construction Type (Based on selected Filter Type) */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
@@ -3145,16 +3926,14 @@ const ItemFormModal = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {FILTER_CONSTRUCTION_OPTIONS.map((opt) => {
+                {allowedConstructionOptions.map((opt) => {
                   const isSelected = filterType === opt.id;
                   const ConstructionIcon =
                     opt.id === 'FLANGE'
                       ? Maximize2
-                      : opt.id === 'CARTRIDGE'
+                      : (opt.id === 'DIN' || opt.id === 'LUG')
                         ? Disc
-                        : opt.id === 'COMBINATION'
-                          ? Layers
-                          : Box;
+                        : Box;
                   const colorStyles = {
                     blue: {
                       activeCard: 'border-blue-600 bg-blue-50/80 shadow-xs ring-1 ring-blue-500/20',
@@ -3171,10 +3950,10 @@ const ItemFormModal = ({
                       activeIcon: 'bg-purple-600 text-white',
                       badge: 'text-purple-700 bg-purple-100',
                     },
-                    amber: {
-                      activeCard: 'border-amber-600 bg-amber-50/80 shadow-xs ring-1 ring-amber-500/20',
-                      activeIcon: 'bg-amber-600 text-white',
-                      badge: 'text-amber-700 bg-amber-100',
+                    indigo: {
+                      activeCard: 'border-indigo-600 bg-indigo-50/80 shadow-xs ring-1 ring-indigo-500/20',
+                      activeIcon: 'bg-indigo-600 text-white',
+                      badge: 'text-indigo-700 bg-indigo-100',
                     },
                   }[opt.color];
 
@@ -3212,12 +3991,12 @@ const ItemFormModal = ({
 
               {/* Generated Item Code Display */}
               {filterType ? (() => {
-                const selectedConstOpt = FILTER_CONSTRUCTION_MAP[filterType] || FILTER_CONSTRUCTION_OPTIONS[0];
+                const selectedConstOpt = FILTER_CONSTRUCTION_MAP[filterType] || allowedConstructionOptions[0] || FILTER_CONSTRUCTION_OPTIONS[0];
                 const previewTheme = {
                   blue: { box: 'bg-blue-50/70 border-blue-200', icon: 'bg-blue-600 text-white', pill: 'bg-blue-100 text-blue-800 border border-blue-200' },
                   emerald: { box: 'bg-emerald-50/70 border-emerald-200', icon: 'bg-emerald-600 text-white', pill: 'bg-emerald-100 text-emerald-800 border border-emerald-200' },
                   purple: { box: 'bg-purple-50/70 border-purple-200', icon: 'bg-purple-600 text-white', pill: 'bg-purple-100 text-purple-800 border border-purple-200' },
-                  amber: { box: 'bg-amber-50/70 border-amber-200', icon: 'bg-amber-600 text-white', pill: 'bg-amber-100 text-amber-800 border border-amber-200' },
+                  indigo: { box: 'bg-indigo-50/70 border-indigo-200', icon: 'bg-indigo-600 text-white', pill: 'bg-indigo-100 text-indigo-800 border border-indigo-200' },
                 }[selectedConstOpt.color];
                 return (
                   <div className={`p-3.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${previewTheme.box}`}>
@@ -3251,140 +4030,260 @@ const ItemFormModal = ({
                 <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center gap-2.5 text-slate-500 text-xs">
                   <Info size={16} className="text-blue-500 shrink-0" />
                   <span>
-                    Select <strong>BOX</strong>, <strong>FLANGE</strong>, <strong>CARTRIDGE</strong>, or <strong>COMBINATION</strong> Construction above to generate and display the corresponding sequential item code (<strong>NFB-XXXX</strong>, <strong>NFF-XXXX</strong>, <strong>NFCR-XXXX</strong>, or <strong>NFCM-XXXX</strong>).
+                    {isCartridge ? (
+                      <>
+                        Select <strong>DIN Construction</strong> or <strong>LUG Construction</strong> above to generate the corresponding sequential item code (<strong>NFD-XXXX</strong> or <strong>NFL-XXXX</strong>).
+                      </>
+                    ) : (
+                      <>
+                        Select <strong>BOX Construction</strong> or <strong>FLANGE Construction</strong> above to generate the corresponding sequential item code (<strong>NFB-XXXX</strong> or <strong>NFF-XXXX</strong>).
+                      </>
+                    )}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* 3.4 Grade Variant & Engineering Drawing Assignment */}
+            {/* 3.4 Grade Variant, Media & Engineering Drawing Assignment */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
                   <Layers size={15} className="text-indigo-600" />
-                  <span>3.4 Grade Variant & Engineering Drawing Assignment</span>
+                  <span>
+                    {isCombination
+                      ? '3.4 Stage Grade Variants, Combination Media & Engineering Drawing'
+                      : '3.4 Grade Variant & Engineering Drawing Assignment'}
+                  </span>
                   <span className="text-red-500 font-bold">*</span>
                 </div>
                 <span className="text-[11px] text-slate-400">
-                  Filtered by Grade, Temperature ({formData.temperatureRange || 'None'}), & Construction ({filterType || 'None'})
+                  {isCombination
+                    ? `Temp (${formData.temperatureRange || 'None'}), & ${filterType || 'BOX/FLANGE'} Construction`
+                    : `Filtered by Grade, Temperature (${formData.temperatureRange || 'None'}), & Construction (${filterType || 'None'})`}
                 </span>
               </div>
 
-              {/* Warning banner when Grade, Temp, and Construction are selected but NO compatible variants found */}
-              {formData.filterGrade && formData.temperatureRange && filterType && variantOptions.length === 0 && (
-                <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl p-3.5 flex items-start gap-2.5 text-xs shadow-2xs">
-                  <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <span className="font-bold block text-amber-950">No Compatible Technical Variant Configured</span>
-                    <p className="text-amber-900 text-xs leading-relaxed">
-                      No matching Technical Variant was found in Filter Grade Master for <strong>{selectedFg?.filterGrade || 'Selected Grade'}</strong> with <strong>{filterType}</strong> construction and <strong>{formData.temperatureRange}</strong>.
-                    </p>
-                    <div className="pt-0.5">
-                      <span className="inline-block text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-200">
-                        Please configure a compatible variant in Filter Grade Master or adjust temperature / construction specifications.
+              {isCombination ? (
+                <div className="space-y-3">
+                  <datalist id="combination-media-list">
+                    {availableMediaOptions.map((mOpt) => (
+                      <option key={mOpt} value={mOpt} />
+                    ))}
+                  </datalist>
+
+                  {(!combinationStages[0]?.filterGrade || !combinationStages[1]?.filterGrade || !formData.temperatureRange || !filterType) && (
+                    <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center gap-2.5 text-slate-500 text-xs">
+                      <Info size={16} className="text-blue-500 shrink-0" />
+                      <span>
+                        Please complete <strong>Stage 1 & Stage 2 Grades</strong>, <strong>Operating Temperature</strong>, and <strong>Construction Type</strong> above to assign stage Grade Variants and Media.
                       </span>
                     </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {combinationComputed.stages.map((st, sIdx) => {
+                      const canSelectStageVar = Boolean(st?.filterGrade && formData.temperatureRange && filterType && st.variantOptions.length > 0);
+                      return (
+                        <div key={sIdx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                          <div className="flex items-center justify-between border-b border-slate-200/70 pb-1.5">
+                            <span className="text-[11.5px] font-bold text-slate-800">
+                              Stage {sIdx + 1}: {st?.fgDoc?.filterGrade || 'Unselected'} {st?.selectedMicron ? `(${st.selectedMicron} µm)` : ''}
+                            </span>
+                            {filterType && (
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                st?.stageIsFlange
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                  : 'bg-blue-100 text-blue-800 border-blue-200'
+                              }`}>
+                                {st?.stageConst || filterType} Stage
+                              </span>
+                            )}
+                          </div>
+
+                          <FormField label={`Stage ${sIdx + 1} Grade Variant`} required>
+                            <Select
+                              value={st?.filterGradeVariant || ''}
+                              onChange={(e) => updateCombinationStageField(sIdx, 'filterGradeVariant', e.target.value)}
+                              disabled={submitting || !canSelectStageVar}
+                            >
+                              <option value="">
+                                {!st?.filterGrade
+                                  ? '-- Select Stage Grade First --'
+                                  : !formData.temperatureRange
+                                    ? '-- Select Temperature First --'
+                                    : !filterType
+                                      ? '-- Select Construction First --'
+                                      : (st.variantOptions || []).length === 0
+                                        ? '-- No Compatible Variants --'
+                                        : '-- Select Variant --'}
+                              </option>
+                              {(st?.variantOptions || []).map((vo) => (
+                                <option key={vo.key} value={vo.key}>
+                                  {vo.label}
+                                </option>
+                              ))}
+                            </Select>
+                          </FormField>
+
+                          <FormField
+                            label={`Stage ${sIdx + 1} Filter Media`}
+                            required
+                            helperText="Auto-filled from Grade Variant; select or customize media for this stage."
+                          >
+                            <Input
+                              list="combination-media-list"
+                              placeholder="e.g. Fire Retardant Glass Fiber"
+                              value={st?.media || ''}
+                              onChange={(e) => updateCombinationStageField(sIdx, 'media', e.target.value)}
+                              disabled={submitting}
+                            />
+                          </FormField>
+                        </div>
+                      );
+                    })}
                   </div>
+
+                  {combinationComputed.stages[combinationComputed.primaryIndex]?.filterGrade && (
+                    <div>
+                      <DrawingSelector
+                        filterGradeId={combinationComputed.stages[combinationComputed.primaryIndex].filterGrade}
+                        filterGradeName={combinationComputed.stages[combinationComputed.primaryIndex].fgDoc?.filterGrade || ''}
+                        constructionType={filterType || formData.constructionType}
+                        variantFilterClass={combinationComputed.stages[combinationComputed.primaryIndex].selectedVariantObj?.filterClass || ''}
+                        value={formData.drawing}
+                        drawingSnapshot={formData.drawingSnapshot}
+                        onChange={(drawingId, drawingSnapshot) => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            drawing: drawingId || '',
+                            drawingSnapshot: drawingSnapshot || null,
+                          }));
+                        }}
+                        disabled={submitting || loadingData}
+                        label="Assigned Engineering Drawing"
+                      />
+                    </div>
+                  )}
                 </div>
-              )}
-
-              {/* Helper notice if prerequisites not yet selected */}
-              {(!formData.filterGrade || !formData.temperatureRange || !filterType) && (
-                <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center gap-2.5 text-slate-500 text-xs">
-                  <Info size={16} className="text-blue-500 shrink-0" />
-                  <span>
-                    Please complete <strong>Filter Grade</strong>, <strong>Operating Temperature</strong>, and <strong>Construction Type</strong> above to view compatible Grade Variants.
-                  </span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-                <FormField
-                  label="Grade Variant"
-                  required={!!formData.filterGrade}
-                  helperText={
-                    !formData.filterGrade
-                      ? 'Requires Filter Grade first.'
-                      : !formData.temperatureRange
-                        ? 'Requires Operating Temperature Range.'
-                        : !filterType
-                          ? 'Requires Construction Type selection.'
-                          : variantOptions.length === 0
-                            ? 'No compatible variant found for this combination.'
-                            : 'Select compatible specification variant.'
-                  }
-                >
-                  <Select
-                    name="filterGradeVariant"
-                    value={formData.filterGradeVariant}
-                    onChange={handleChange}
-                    disabled={submitting || !formData.filterGrade || !formData.temperatureRange || !filterType || variantOptions.length === 0}
-                  >
-                    <option value="">
-                      {!formData.filterGrade
-                        ? '-- Select Grade First --'
-                        : !formData.temperatureRange
-                          ? '-- Select Temperature First --'
-                          : !filterType
-                            ? '-- Select Construction Type First --'
-                            : variantOptions.length === 0
-                              ? '-- No Compatible Variants Found --'
-                              : '-- Select Variant --'}
-                    </option>
-                    {variantOptions.map((vo) => (
-                      <option key={vo.key} value={vo.key}>
-                        {vo.label}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-
-                {formData.filterGrade && (
-                  <div>
-                    <DrawingSelector
-                      filterGradeId={formData.filterGrade}
-                      filterGradeName={selectedFg?.filterGrade || ''}
-                      constructionType={filterType || formData.constructionType}
-                      variantFilterClass={selectedVariantObj?.filterClass || ''}
-                      value={formData.drawing}
-                      drawingSnapshot={formData.drawingSnapshot}
-                      onChange={(drawingId, drawingSnapshot) => {
-                        setFormData((prev) => ({
-                          ...prev,
-                          drawing: drawingId || '',
-                          drawingSnapshot: drawingSnapshot || null,
-                        }));
-                      }}
-                      disabled={submitting || loadingData}
-                      label="Assigned Engineering Drawing"
-                    />
-                  </div>
-                )}
-
-                {formData.filterGrade && formData.filterGradeVariant && (
-                  <div className="sm:col-span-2 pt-1">
-                    {selectedVariantObj?.noOfFolds ? (
-                      <div className="bg-slate-50 border border-slate-200 text-slate-800 rounded-lg p-2.5 flex items-center justify-between text-[11px] shadow-2xs">
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Layers size={13} className="text-slate-600 shrink-0" />
-                          <span>No. of Folds (from Technical Variant):</span>
-                          <strong className="text-slate-900 font-semibold">{selectedVariantObj.noOfFolds}</strong>
-                        </span>
-                        <span className="text-[10px] text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200 font-medium">
-                          Variant Config
-                        </span>
+              ) : (
+                <>
+                  {/* Warning banner when Grade, Temp, and Construction are selected but NO compatible variants found */}
+                  {formData.filterGrade && formData.temperatureRange && filterType && variantOptions.length === 0 && (
+                    <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl p-3.5 flex items-start gap-2.5 text-xs shadow-2xs">
+                      <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <span className="font-bold block text-amber-950">No Compatible Technical Variant Configured</span>
+                        <p className="text-amber-900 text-xs leading-relaxed">
+                          No matching Technical Variant was found in Filter Grade Master for <strong>{selectedFg?.filterGrade || 'Selected Grade'}</strong> with <strong>{filterType}</strong> construction and <strong>{formData.temperatureRange}</strong>.
+                        </p>
+                        <div className="pt-0.5">
+                          <span className="inline-block text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-200">
+                            Please configure a compatible variant in Filter Grade Master or adjust temperature / construction specifications.
+                          </span>
+                        </div>
                       </div>
-                    ) : (
-                      <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5 flex items-center gap-2 text-[11px] shadow-2xs">
-                        <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-                        <span>
-                          ⚠️ <strong>Missing configuration:</strong> No fold value configured for this Technical Variant in Filter Grade Master.
-                        </span>
+                    </div>
+                  )}
+
+                  {/* Helper notice if prerequisites not yet selected */}
+                  {(!formData.filterGrade || !formData.temperatureRange || !filterType) && (
+                    <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center gap-2.5 text-slate-500 text-xs">
+                      <Info size={16} className="text-blue-500 shrink-0" />
+                      <span>
+                        Please complete <strong>Filter Grade</strong>, <strong>Operating Temperature</strong>, and <strong>Construction Type</strong> above to view compatible Grade Variants.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                    <FormField
+                      label="Grade Variant"
+                      required={!!formData.filterGrade}
+                      helperText={
+                        !formData.filterGrade
+                          ? 'Requires Filter Grade first.'
+                          : !formData.temperatureRange
+                            ? 'Requires Operating Temperature Range.'
+                            : !filterType
+                              ? 'Requires Construction Type selection.'
+                              : variantOptions.length === 0
+                                ? 'No compatible variant found for this combination.'
+                                : 'Select compatible specification variant.'
+                      }
+                    >
+                      <Select
+                        name="filterGradeVariant"
+                        value={formData.filterGradeVariant}
+                        onChange={handleChange}
+                        disabled={submitting || !formData.filterGrade || !formData.temperatureRange || !filterType || variantOptions.length === 0}
+                      >
+                        <option value="">
+                          {!formData.filterGrade
+                            ? '-- Select Grade First --'
+                            : !formData.temperatureRange
+                              ? '-- Select Temperature First --'
+                              : !filterType
+                                ? '-- Select Construction Type First --'
+                                : variantOptions.length === 0
+                                  ? '-- No Compatible Variants Found --'
+                                  : '-- Select Variant --'}
+                        </option>
+                        {variantOptions.map((vo) => (
+                          <option key={vo.key} value={vo.key}>
+                            {vo.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </FormField>
+
+                    {formData.filterGrade && (
+                      <div>
+                        <DrawingSelector
+                          filterGradeId={formData.filterGrade}
+                          filterGradeName={selectedFg?.filterGrade || ''}
+                          constructionType={filterType || formData.constructionType}
+                          variantFilterClass={selectedVariantObj?.filterClass || ''}
+                          value={formData.drawing}
+                          drawingSnapshot={formData.drawingSnapshot}
+                          onChange={(drawingId, drawingSnapshot) => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              drawing: drawingId || '',
+                              drawingSnapshot: drawingSnapshot || null,
+                            }));
+                          }}
+                          disabled={submitting || loadingData}
+                          label="Assigned Engineering Drawing"
+                        />
+                      </div>
+                    )}
+
+                    {formData.filterGrade && formData.filterGradeVariant && (
+                      <div className="sm:col-span-2 pt-1">
+                        {selectedVariantObj?.noOfFolds ? (
+                          <div className="bg-slate-50 border border-slate-200 text-slate-800 rounded-lg p-2.5 flex items-center justify-between text-[11px] shadow-2xs">
+                            <span className="flex items-center gap-1.5 font-medium">
+                              <Layers size={13} className="text-slate-600 shrink-0" />
+                              <span>No. of Folds (from Technical Variant):</span>
+                              <strong className="text-slate-900 font-semibold">{selectedVariantObj.noOfFolds}</strong>
+                            </span>
+                            <span className="text-[10px] text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200 font-medium">
+                              Variant Config
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5 flex items-center gap-2 text-[11px] shadow-2xs">
+                            <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                            <span>
+                              ⚠️ <strong>Missing configuration:</strong> No fold value configured for this Technical Variant in Filter Grade Master.
+                            </span>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
             </div>
 
             {/* 3.5 Gasket MOC (Mandatory Separate Field) */}
@@ -3475,469 +4374,535 @@ const ItemFormModal = ({
               </div>
             </div>
 
-            {/* 3.7 Filter Size: Construction-Specific Filter Dimensions */}
+            {/* 3.7 Filter Size: Filter-Type & Construction-Specific Dimensions */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
                   <Maximize2 size={15} className="text-indigo-600" />
                   <span>
                     3.7 Filter Size:{' '}
-                    {isFlange
-                      ? 'Custom Filter Box Size (MM)'
-                      : isCartridge
-                        ? 'Cartridge Dimensions (MM)'
-                        : isCombination
-                          ? 'Combination Overall Dimensions (MM)'
+                    {isCartridge
+                      ? 'Cartridge Dimensions (MM)'
+                      : isCombination
+                        ? 'Two-Stage Filter Dimensions (MM)'
+                        : isFlange
+                          ? 'Custom Filter Box Size (MM)'
                           : 'Filter Dimensions (MM)'}
                   </span>
                   <span className="text-red-500 font-bold">*</span>
                 </div>
                 <span className="text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded font-medium border border-blue-200">
-                  {isFlange
-                    ? 'Custom Filter Box Size'
-                    : isCartridge
-                      ? 'Cylindrical Cartridge'
-                      : 'Enter Dimensions Only'}
+                  {isCartridge
+                    ? 'Cylindrical Cartridge'
+                    : isCombination
+                      ? 'Stage 1 & Stage 2 Dimensions'
+                      : isFlange
+                        ? 'Custom Filter Box Size'
+                        : 'Enter Dimensions Only'}
                 </span>
               </div>
-              {isFlange && (
+              {isFlange && !isCombination && (
                 <div className="text-[11.5px] text-slate-500 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-lg">
                   Define custom filter/body dimensions (Length, Breadth, Depth). Custom dimensions are stored in Item Master and control inner airflow core, airflow (CFM), and drawing generation.
                 </div>
               )}
 
-              {isCartridge ? (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
-                  <FormField label="Outer Diameter (MM)" required>
-                    <Input
-                      type="number"
-                      step="any"
-                      name="outerDiameter"
-                      placeholder="e.g. 320"
-                      value={formData.outerDiameter}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-
-                  <FormField label="Inner Diameter / Core Diameter (MM)" required>
-                    <Input
-                      type="number"
-                      step="any"
-                      name="innerDiameter"
-                      placeholder="e.g. 220"
-                      value={formData.innerDiameter}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-
-                  <FormField label="Length / Height (MM)" required>
-                    <Input
-                      type="number"
-                      step="any"
-                      name="filterLength"
-                      placeholder="e.g. 600"
-                      value={formData.filterLength}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-
-                  <FormField
-                    label={
-                      <div className="flex items-center justify-between gap-1 w-full">
-                        <span>Face / Media Velocity (FPM)</span>
-                        <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                          {matchedFaceVelocityConfig ? 'Master Matched' : 'Where applicable'}
-                        </span>
-                      </div>
-                    }
-                  >
-                    <Input
-                      type="number"
-                      step="any"
-                      name="faceVelocity"
-                      placeholder={isFetchingFaceVelocity ? 'Searching...' : 'Optional (FPM)'}
-                      value={formData.faceVelocity}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setFormData((prev) => ({
-                          ...prev,
-                          faceVelocity: val,
-                          faceVelocityMaster: '',
-                        }));
-                      }}
-                      readOnly={Boolean(matchedFaceVelocityConfig)}
-                      disabled={submitting || Boolean(matchedFaceVelocityConfig)}
-                      className={matchedFaceVelocityConfig ? 'bg-slate-50 cursor-not-allowed font-medium text-slate-800' : ''}
-                    />
-                  </FormField>
-
-                  <FormField label="Airflow (CFM)">
-                    <Input
-                      type="number"
-                      step="any"
-                      name="cfm"
-                      placeholder="Optional (CFM)"
-                      value={formData.cfm}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
-                  <FormField label={isCombination ? 'Overall Length (MM)' : 'Length (MM)'} required>
-                    <Input
-                      type="number"
-                      step="any"
-                      name="filterLength"
-                      placeholder="e.g. 610"
-                      value={formData.filterLength}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-
-                  <FormField label={isCombination ? 'Overall Breadth (MM)' : 'Breadth (MM)'} required>
-                    <Input
-                      type="number"
-                      step="any"
-                      name="filterWidth"
-                      placeholder="e.g. 610"
-                      value={formData.filterWidth}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-
-                  <FormField label={isCombination ? 'Overall Depth (MM)' : 'Depth (MM)'} required>
-                    <Input
-                      type="number"
-                      step="any"
-                      name="filterDepth"
-                      placeholder="e.g. 150"
-                      value={formData.filterDepth}
-                      onChange={handleChange}
-                      disabled={submitting}
-                    />
-                  </FormField>
-
-                  <FormField
-                    label={
-                      <div className="flex items-center justify-between gap-1 w-full">
-                        <span>Face Velocity (FPM)</span>
-                        <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                          Fetched from Face Velocity Master
-                        </span>
-                      </div>
-                    }
-                  >
-                    <Input
-                      type="text"
-                      name="faceVelocity"
-                      placeholder={isFetchingFaceVelocity ? "Searching..." : (matchedFaceVelocityConfig ? `${formData.faceVelocity} FPM` : "Auto-fetched")}
-                      value={formData.faceVelocity ? `${formData.faceVelocity} FPM` : ''}
-                      readOnly
-                      disabled
-                      className="bg-slate-50 cursor-not-allowed font-medium text-slate-800"
-                    />
-                  </FormField>
-
-                  <FormField label="Airflow (CFM)">
-                    <div className="h-[38px] flex items-center justify-center bg-blue-50 border border-blue-200 rounded-md font-mono font-bold text-blue-700 text-xs">
-                      {calculatedCfm !== null ? `${calculatedCfm} CFM` : '—'}
-                    </div>
-                  </FormField>
-                </div>
-              )}
-
-              {/* Face Velocity Master Lookup Status & Parameters */}
-              {formData.productType === 'FILTER' && (
-                <div className="space-y-2.5">
-                  {/* Searching Spinner */}
-                  {isFetchingFaceVelocity && (
-                    <div className="bg-blue-50/90 rounded-xl border border-blue-200 p-3 flex items-center gap-2.5 text-xs text-blue-900 shadow-2xs">
-                      <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
-                      <div>
-                        <span className="font-semibold block text-blue-950">Searching Face Velocity Master configuration...</span>
-                        <span className="text-blue-700 text-[11px]">
-                          {isCartridge
-                            ? 'Looking up matching Filter Grade and Length/Height range...'
-                            : 'Looking up matching Filter Grade and Depth range...'}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Matched Configuration Banner */}
-                  {matchedFaceVelocityConfig && (
-                    <div className="bg-emerald-50/90 rounded-xl border border-emerald-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                          <Gauge size={16} />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-emerald-950">
-                              Face Velocity Master Matched
-                            </span>
-                            <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200">
-                              {isCartridge ? 'Length' : 'Depth'} {matchedFaceVelocityConfig.minDepth}–{matchedFaceVelocityConfig.maxDepth} mm
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-emerald-900 mt-1 font-medium">
-                            <span>Grade: <strong>{selectedFg?.filterGrade || matchedFaceVelocityConfig.filterGrade?.filterGrade || 'Selected'}</strong></span>
-                            {matchedFaceVelocityConfig.filterGrades && matchedFaceVelocityConfig.filterGrades.length > 1 && (
-                              <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-1.5 py-0.5 rounded border border-emerald-200">
-                                {matchedFaceVelocityConfig.filterGrades.length} Grades Configured
-                              </span>
-                            )}
-                            <span>•</span>
-                            <span>Face Velocity: <strong>{matchedFaceVelocityConfig.faceVelocity} FPM</strong></span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Multiple Matching Ambiguity Notice */}
-                  {!isFetchingFaceVelocity && faceVelocityAmbiguityError && (
-                    <div className="bg-red-50 rounded-xl border border-red-300 p-3.5 flex items-start gap-2.5 text-xs text-red-950 shadow-2xs">
-                      <AlertTriangle size={18} className="text-red-600 shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <span className="font-bold block text-red-950">Configuration Ambiguity Error</span>
-                        <p className="text-red-900 text-xs leading-relaxed">
-                          {faceVelocityAmbiguityError}
-                        </p>
-                        <div className="pt-0.5">
-                          <span className="inline-block text-[11px] font-semibold text-red-700 bg-red-100 px-2 py-0.5 rounded border border-red-200">
-                            Next step is disabled until overlapping depth ranges in Face Velocity Master are resolved.
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Missing Configuration Notice (blocking for BOX/FLANGE/COMBINATION; informational for CARTRIDGE) */}
-                  {!isFetchingFaceVelocity && faceVelocityLookupAttempted && !matchedFaceVelocityConfig && !faceVelocityAmbiguityError && formData.filterGrade && (isCartridge ? formData.filterLength : formData.filterDepth) && (
-                    isCartridge ? (
-                      <div className="bg-slate-50 rounded-xl border border-slate-200 p-2.5 flex items-center gap-2 text-[11px] text-slate-600">
-                        <Info size={15} className="text-blue-500 shrink-0" />
-                        <span>
-                          No Face Velocity Master range matched this Cartridge length. You may enter <strong>Face / Media Velocity (FPM)</strong> and <strong>Airflow (CFM)</strong> manually above if applicable.
-                        </span>
-                      </div>
+              {isCombination ? (
+                <div className="space-y-3.5">
+                  <div className="text-[11.5px] text-slate-600 bg-slate-50 border border-slate-200/80 px-3 py-2 rounded-lg">
+                    {isFlange ? (
+                      <>
+                        <strong>COMBINATION FLANGE Rule:</strong> Enter dimensions for both stages. The larger stage automatically uses <strong>FLANGE Construction</strong> (−60 mm flange allowance) and the smaller stage uses <strong>BOX Construction</strong> (Inner = Outer).
+                      </>
                     ) : (
-                      <div className="bg-amber-50 rounded-xl border border-amber-300 p-3.5 flex items-start gap-2.5 text-xs text-amber-950 shadow-2xs">
-                        <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
-                        <div className="space-y-1">
-                          <span className="font-bold block text-amber-950">No matching Face Velocity Master configuration found</span>
-                          <p className="text-amber-900 text-xs leading-relaxed">
-                            No matching Face Velocity Master configuration found for the selected Filter Grade and Depth. Please configure the required depth range.
-                          </p>
-                          <div className="pt-0.5">
-                            <span className="inline-block text-[11px] font-semibold text-red-700 bg-red-100 px-2 py-0.5 rounded border border-red-200">
-                              Next step is disabled until a matching Face Velocity Master configuration is available.
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  )}
-                </div>
-              )}
-
-              {/* Calculated Dimensions Summary Display */}
-              {isCartridge ? (
-                <div
-                  className={`p-3.5 rounded-xl border transition-all ${
-                    calculatedInnerDimensions.validationError
-                      ? 'bg-red-50/70 border-red-200'
-                      : 'bg-purple-50/50 border-purple-200'
-                  }`}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/60 pb-2 mb-3">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${
-                        calculatedInnerDimensions.validationError ? 'bg-red-600 text-white' : 'bg-purple-600 text-white'
-                      }`}>
-                        <Disc size={14} />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-slate-800">
-                          Cartridge Dimensional Summary (MM)
-                        </span>
-                        <span className="text-[10px] text-slate-500 block">
-                          Cylindrical cartridge dimensions stored directly in Item Master
-                        </span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200">
-                      CARTRIDGE Construction
-                    </span>
+                      <>
+                        <strong>COMBINATION BOX Rule:</strong> Enter dimensions for both filter stages. Both stages use <strong>BOX Construction</strong> (Inner = Outer).
+                      </>
+                    )}
                   </div>
 
-                  {calculatedInnerDimensions.validationError ? (
-                    <div className="flex items-center gap-2 text-xs text-red-700 bg-red-100/90 px-3 py-2 rounded-lg border border-red-200 font-medium">
-                      <AlertTriangle size={16} className="text-red-600 shrink-0" />
-                      <span>{calculatedInnerDimensions.validationError}</span>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Outer Diameter (MM)</span>
-                        <strong className="text-sm font-mono font-bold text-slate-900">
-                          {calculatedInnerDimensions.outerDiameter ? `${calculatedInnerDimensions.outerDiameter} mm` : '—'}
-                        </strong>
-                      </div>
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner / Core Dia (MM)</span>
-                        <strong className="text-sm font-mono font-bold text-slate-900">
-                          {calculatedInnerDimensions.innerDiameter ? `${calculatedInnerDimensions.innerDiameter} mm` : '—'}
-                        </strong>
-                      </div>
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Length / Height (MM)</span>
-                        <strong className="text-sm font-mono font-bold text-slate-900">
-                          {calculatedInnerDimensions.displayInnerL}
-                        </strong>
-                      </div>
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Cartridge Size</span>
-                        <strong className="text-xs font-mono font-bold text-purple-700 truncate block">
-                          {calculatedInnerDimensions.summaryOuter}
-                        </strong>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div
-                  className={`p-3.5 rounded-xl border transition-all ${calculatedInnerDimensions.validationError
-                    ? 'bg-red-50/70 border-red-200'
-                    : calculatedInnerDimensions.isFlange
-                      ? 'bg-emerald-50/60 border-emerald-200'
-                      : 'bg-blue-50/60 border-blue-200'
-                    }`}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/60 pb-2 mb-3">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${calculatedInnerDimensions.validationError
-                          ? 'bg-red-600 text-white'
-                          : calculatedInnerDimensions.isFlange
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-blue-600 text-white'
-                          }`}
-                      >
-                        <Layers size={14} />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-slate-800">
-                          Calculated Inner Dimensions (MM)
-                        </span>
-                        <span className="text-[10px] text-slate-500 block">
-                          Auto-calculated in real time from outer dimensions (Read-only)
+                  {combinationComputed.stages.map((st, sIdx) => (
+                    <div key={sIdx} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">
+                            Stage {sIdx + 1} Filter Dimensions (MM)
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {st?.fgDoc?.filterGrade || 'Select Stage Grade'} {st?.selectedMicron ? `(${st.selectedMicron} µm)` : ''}
+                          </span>
+                        </div>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                          st?.stageIsFlange
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                            : 'bg-blue-100 text-blue-800 border-blue-200'
+                        }`}>
+                          {st?.stageConst || 'BOX'} {st?.stageIsFlange ? '(−60 mm Core)' : '(Inner = Outer)'}
                         </span>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {calculatedInnerDimensions.isFlange ? (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
-                          −60 mm Flange Allowance (30 mm per side)
-                        </span>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+                        <FormField label={`Stage ${sIdx + 1} Length (MM)`} required>
+                          <Input
+                            type="number"
+                            step="any"
+                            placeholder="e.g. 610"
+                            value={st?.filterLength ?? ''}
+                            onChange={(e) => updateCombinationStageField(sIdx, 'filterLength', e.target.value)}
+                            disabled={submitting}
+                          />
+                        </FormField>
+
+                        <FormField label={`Stage ${sIdx + 1} Breadth (MM)`} required>
+                          <Input
+                            type="number"
+                            step="any"
+                            placeholder="e.g. 610"
+                            value={st?.filterWidth ?? ''}
+                            onChange={(e) => updateCombinationStageField(sIdx, 'filterWidth', e.target.value)}
+                            disabled={submitting}
+                          />
+                        </FormField>
+
+                        <FormField label={`Stage ${sIdx + 1} Depth (MM)`} required>
+                          <Input
+                            type="number"
+                            step="any"
+                            placeholder="e.g. 200"
+                            value={st?.filterDepth ?? ''}
+                            onChange={(e) => updateCombinationStageField(sIdx, 'filterDepth', e.target.value)}
+                            disabled={submitting}
+                          />
+                        </FormField>
+
+                        <FormField label="Face Velocity (FPM)">
+                          <Input
+                            type="text"
+                            placeholder={st?.isFetchingFv ? 'Searching...' : 'Auto-fetched'}
+                            value={st?.faceVelocity ? `${st.faceVelocity} FPM` : ''}
+                            readOnly
+                            disabled
+                            className="bg-slate-50 cursor-not-allowed font-medium text-slate-800"
+                          />
+                        </FormField>
+
+                        <FormField label="Airflow (CFM)">
+                          <div className="h-[38px] flex items-center justify-center bg-blue-50 border border-blue-200 rounded-md font-mono font-bold text-blue-700 text-xs">
+                            {st?.cfm !== null && st?.cfm !== undefined ? `${st.cfm} CFM` : '—'}
+                          </div>
+                        </FormField>
+                      </div>
+
+                      {st?.ambiguityError && (
+                        <div className="bg-red-50 border border-red-200 text-red-900 rounded-lg p-2 text-[11px] flex items-center gap-2">
+                          <AlertTriangle size={14} className="text-red-600 shrink-0" />
+                          <span>{st.ambiguityError}</span>
+                        </div>
+                      )}
+
+                      {!st?.isFetchingFv && st?.lookupAttempted && !st?.matchedFaceVelocityConfig && !st?.ambiguityError && st?.filterGrade && st?.filterDepth && (
+                        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2 text-[11px] flex items-center gap-2">
+                          <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                          <span>Stage {sIdx + 1}: No matching Face Velocity Master configuration found for Grade and Depth.</span>
+                        </div>
+                      )}
+
+                      {st?.validationError ? (
+                        <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 font-medium flex items-center gap-2">
+                          <AlertTriangle size={14} className="text-red-600 shrink-0" />
+                          <span>{st.validationError}</span>
+                        </div>
                       ) : (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200">
-                          {`${filterType || formData.constructionType || 'BOX'} Construction (Inner = Outer)`}
-                        </span>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                          <div className="bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                            <span className="text-[9.5px] text-slate-500 uppercase block">Inner Length</span>
+                            <strong className="font-mono text-slate-900">{st?.innerLength ? `${st.innerLength} mm` : '—'}</strong>
+                          </div>
+                          <div className="bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                            <span className="text-[9.5px] text-slate-500 uppercase block">Inner Breadth</span>
+                            <strong className="font-mono text-slate-900">{st?.innerWidth ? `${st.innerWidth} mm` : '—'}</strong>
+                          </div>
+                          <div className="bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                            <span className="text-[9.5px] text-slate-500 uppercase block">Inner Depth</span>
+                            <strong className="font-mono text-slate-900">{st?.innerDepth ? `${st.innerDepth} mm` : '—'}</strong>
+                          </div>
+                          <div className="bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                            <span className="text-[9.5px] text-slate-500 uppercase block">Core Size</span>
+                            <strong className="font-mono text-indigo-700 truncate block">{st?.summaryInner || '—'}</strong>
+                          </div>
+                        </div>
                       )}
                     </div>
+                  ))}
+                </div>
+              ) : isCartridge ? (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+                    <FormField label="Outer Diameter (MM)" required>
+                      <Input
+                        type="number"
+                        step="any"
+                        name="outerDiameter"
+                        placeholder="e.g. 320"
+                        value={formData.outerDiameter}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
+
+                    <FormField label="Inner Diameter / Core Diameter (MM)" required>
+                      <Input
+                        type="number"
+                        step="any"
+                        name="innerDiameter"
+                        placeholder="e.g. 220"
+                        value={formData.innerDiameter}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
+
+                    <FormField label="Length / Height (MM)" required>
+                      <Input
+                        type="number"
+                        step="any"
+                        name="filterLength"
+                        placeholder="e.g. 600"
+                        value={formData.filterLength}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
+
+                    <FormField
+                      label={
+                        <div className="flex items-center justify-between gap-1 w-full">
+                          <span>Face / Media Velocity (FPM)</span>
+                          <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                            {matchedFaceVelocityConfig ? 'Master Matched' : 'Where applicable'}
+                          </span>
+                        </div>
+                      }
+                    >
+                      <Input
+                        type="number"
+                        step="any"
+                        name="faceVelocity"
+                        placeholder={isFetchingFaceVelocity ? 'Searching...' : 'Optional (FPM)'}
+                        value={formData.faceVelocity}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            faceVelocity: val,
+                            faceVelocityMaster: '',
+                          }));
+                        }}
+                        readOnly={Boolean(matchedFaceVelocityConfig)}
+                        disabled={submitting || Boolean(matchedFaceVelocityConfig)}
+                        className={matchedFaceVelocityConfig ? 'bg-slate-50 cursor-not-allowed font-medium text-slate-800' : ''}
+                      />
+                    </FormField>
+
+                    <FormField label="Airflow (CFM)">
+                      <Input
+                        type="number"
+                        step="any"
+                        name="cfm"
+                        placeholder="Optional (CFM)"
+                        value={formData.cfm}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
                   </div>
 
-                  {calculatedInnerDimensions.validationError ? (
-                    <div className="flex items-center gap-2 text-xs text-red-700 bg-red-100/90 px-3 py-2 rounded-lg border border-red-200 font-medium">
-                      <AlertTriangle size={16} className="text-red-600 shrink-0" />
-                      <span>{calculatedInnerDimensions.validationError}</span>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner Length (MM)</span>
-                        <strong className="text-sm font-mono font-bold text-slate-900">
-                          {calculatedInnerDimensions.displayInnerL}
-                        </strong>
-                        {calculatedInnerDimensions.isFlange && calculatedInnerDimensions.innerLength !== null ? (
-                          <span className="text-[9.5px] text-emerald-700 block mt-0.5 font-medium">
-                            {formData.filterLength} − 60 mm
+                  {/* Face Velocity lookup banners & Cartridge Dimensional Summary */}
+                  {formData.productType === 'FILTER' && (
+                    <div className="space-y-2.5">
+                      {isFetchingFaceVelocity && (
+                        <div className="bg-blue-50/90 rounded-xl border border-blue-200 p-3 flex items-center gap-2.5 text-xs text-blue-900 shadow-2xs">
+                          <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                          <span className="font-semibold text-blue-950">Looking up matching Filter Grade and Length/Height range...</span>
+                        </div>
+                      )}
+                      {matchedFaceVelocityConfig && (
+                        <div className="bg-emerald-50/90 rounded-xl border border-emerald-200 p-3 flex items-center gap-2.5 text-xs text-emerald-900 shadow-2xs">
+                          <Gauge size={16} className="text-emerald-700 shrink-0" />
+                          <span>
+                            Face Velocity Master Matched: <strong>{matchedFaceVelocityConfig.faceVelocity} FPM</strong> (Length {matchedFaceVelocityConfig.minDepth}–{matchedFaceVelocityConfig.maxDepth} mm)
                           </span>
-                        ) : (
-                          <span className="text-[9.5px] text-slate-400 block mt-0.5">
-                            Equal to outer length
+                        </div>
+                      )}
+                      {!isFetchingFaceVelocity && faceVelocityAmbiguityError && (
+                        <div className="bg-red-50 rounded-xl border border-red-300 p-3 flex items-center gap-2 text-xs text-red-900">
+                          <AlertTriangle size={16} className="text-red-600 shrink-0" />
+                          <span>{faceVelocityAmbiguityError}</span>
+                        </div>
+                      )}
+                      {!isFetchingFaceVelocity && faceVelocityLookupAttempted && !matchedFaceVelocityConfig && !faceVelocityAmbiguityError && formData.filterGrade && formData.filterLength && (
+                        <div className="bg-slate-50 rounded-xl border border-slate-200 p-2.5 flex items-center gap-2 text-[11px] text-slate-600">
+                          <Info size={15} className="text-blue-500 shrink-0" />
+                          <span>
+                            No Face Velocity Master range matched this Cartridge length. You may enter <strong>Face / Media Velocity (FPM)</strong> and <strong>Airflow (CFM)</strong> manually above if applicable.
                           </span>
-                        )}
-                      </div>
-
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner Width (MM)</span>
-                        <strong className="text-sm font-mono font-bold text-slate-900">
-                          {calculatedInnerDimensions.displayInnerW}
-                        </strong>
-                        {calculatedInnerDimensions.isFlange && calculatedInnerDimensions.innerWidth !== null ? (
-                          <span className="text-[9.5px] text-emerald-700 block mt-0.5 font-medium">
-                            {formData.filterWidth} − 60 mm
-                          </span>
-                        ) : (
-                          <span className="text-[9.5px] text-slate-400 block mt-0.5">
-                            Equal to outer width
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner Depth (MM)</span>
-                        <strong className="text-sm font-mono font-bold text-slate-900">
-                          {calculatedInnerDimensions.displayInnerD}
-                        </strong>
-                        <span className="text-[9.5px] text-slate-400 block mt-0.5">
-                          Depth unchanged
-                        </span>
-                      </div>
-
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner / Core Size</span>
-                        <strong className="text-xs font-mono font-bold text-indigo-700 truncate block">
-                          {calculatedInnerDimensions.summaryInner}
-                        </strong>
-                        <span className="text-[9.5px] text-indigo-600 block mt-0.5">
-                          Active airflow area
-                        </span>
-                      </div>
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
+
+                  <div className={`p-3.5 rounded-xl border transition-all ${calculatedInnerDimensions.validationError ? 'bg-red-50/70 border-red-200' : 'bg-purple-50/50 border-purple-200'}`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/60 pb-2 mb-3">
+                      <div className="flex items-center gap-2">
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${calculatedInnerDimensions.validationError ? 'bg-red-600 text-white' : 'bg-purple-600 text-white'}`}>
+                          <Disc size={14} />
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-slate-800">Cartridge Dimensional Summary (MM)</span>
+                          <span className="text-[10px] text-slate-500 block">Cylindrical cartridge dimensions ({filterType || 'DIN/LUG'})</span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200">
+                        {filterType || 'CARTRIDGE'} Construction
+                      </span>
+                    </div>
+                    {calculatedInnerDimensions.validationError ? (
+                      <div className="flex items-center gap-2 text-xs text-red-700 bg-red-100/90 px-3 py-2 rounded-lg border border-red-200 font-medium">
+                        <AlertTriangle size={16} className="text-red-600 shrink-0" />
+                        <span>{calculatedInnerDimensions.validationError}</span>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Outer Diameter (MM)</span>
+                          <strong className="text-sm font-mono font-bold text-slate-900">
+                            {calculatedInnerDimensions.outerDiameter ? `${calculatedInnerDimensions.outerDiameter} mm` : '—'}
+                          </strong>
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner / Core Dia (MM)</span>
+                          <strong className="text-sm font-mono font-bold text-slate-900">
+                            {calculatedInnerDimensions.innerDiameter ? `${calculatedInnerDimensions.innerDiameter} mm` : '—'}
+                          </strong>
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Length / Height (MM)</span>
+                          <strong className="text-sm font-mono font-bold text-slate-900">{calculatedInnerDimensions.displayInnerL}</strong>
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Cartridge Size</span>
+                          <strong className="text-xs font-mono font-bold text-purple-700 truncate block">{calculatedInnerDimensions.summaryOuter}</strong>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+                    <FormField label="Length (MM)" required>
+                      <Input
+                        type="number"
+                        step="any"
+                        name="filterLength"
+                        placeholder="e.g. 610"
+                        value={formData.filterLength}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
+
+                    <FormField label="Breadth (MM)" required>
+                      <Input
+                        type="number"
+                        step="any"
+                        name="filterWidth"
+                        placeholder="e.g. 610"
+                        value={formData.filterWidth}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
+
+                    <FormField label="Depth (MM)" required>
+                      <Input
+                        type="number"
+                        step="any"
+                        name="filterDepth"
+                        placeholder="e.g. 150"
+                        value={formData.filterDepth}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      />
+                    </FormField>
+
+                    <FormField
+                      label={
+                        <div className="flex items-center justify-between gap-1 w-full">
+                          <span>Face Velocity (FPM)</span>
+                          <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                            Fetched from Face Velocity Master
+                          </span>
+                        </div>
+                      }
+                    >
+                      <Input
+                        type="text"
+                        name="faceVelocity"
+                        placeholder={isFetchingFaceVelocity ? "Searching..." : (matchedFaceVelocityConfig ? `${formData.faceVelocity} FPM` : "Auto-fetched")}
+                        value={formData.faceVelocity ? `${formData.faceVelocity} FPM` : ''}
+                        readOnly
+                        disabled
+                        className="bg-slate-50 cursor-not-allowed font-medium text-slate-800"
+                      />
+                    </FormField>
+
+                    <FormField label="Airflow (CFM)">
+                      <div className="h-[38px] flex items-center justify-center bg-blue-50 border border-blue-200 rounded-md font-mono font-bold text-blue-700 text-xs">
+                        {calculatedCfm !== null ? `${calculatedCfm} CFM` : '—'}
+                      </div>
+                    </FormField>
+                  </div>
+
+                  {/* Face Velocity Master Lookup Status & Parameters */}
+                  {formData.productType === 'FILTER' && (
+                    <div className="space-y-2.5">
+                      {isFetchingFaceVelocity && (
+                        <div className="bg-blue-50/90 rounded-xl border border-blue-200 p-3 flex items-center gap-2.5 text-xs text-blue-900 shadow-2xs">
+                          <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                          <div>
+                            <span className="font-semibold block text-blue-950">Searching Face Velocity Master configuration...</span>
+                            <span className="text-blue-700 text-[11px]">Looking up matching Filter Grade and Depth range...</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {matchedFaceVelocityConfig && (
+                        <div className="bg-emerald-50/90 rounded-xl border border-emerald-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                              <Gauge size={16} />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-emerald-950">Face Velocity Master Matched</span>
+                                <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200">
+                                  Depth {matchedFaceVelocityConfig.minDepth}–{matchedFaceVelocityConfig.maxDepth} mm
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-emerald-900 mt-1 font-medium">
+                                <span>Grade: <strong>{selectedFg?.filterGrade || matchedFaceVelocityConfig.filterGrade?.filterGrade || 'Selected'}</strong></span>
+                                <span>•</span>
+                                <span>Face Velocity: <strong>{matchedFaceVelocityConfig.faceVelocity} FPM</strong></span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {!isFetchingFaceVelocity && faceVelocityAmbiguityError && (
+                        <div className="bg-red-50 rounded-xl border border-red-300 p-3.5 flex items-start gap-2.5 text-xs text-red-950 shadow-2xs">
+                          <AlertTriangle size={18} className="text-red-600 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <span className="font-bold block text-red-950">Configuration Ambiguity Error</span>
+                            <p className="text-red-900 text-xs leading-relaxed">{faceVelocityAmbiguityError}</p>
+                          </div>
+                        </div>
+                      )}
+
+                      {!isFetchingFaceVelocity && faceVelocityLookupAttempted && !matchedFaceVelocityConfig && !faceVelocityAmbiguityError && formData.filterGrade && formData.filterDepth && (
+                        <div className="bg-amber-50 rounded-xl border border-amber-300 p-3.5 flex items-start gap-2.5 text-xs text-amber-950 shadow-2xs">
+                          <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <span className="font-bold block text-amber-950">No matching Face Velocity Master configuration found</span>
+                            <p className="text-amber-900 text-xs leading-relaxed">
+                              No matching Face Velocity Master configuration found for the selected Filter Grade and Depth. Please configure the required depth range.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Calculated Inner Dimensions Summary */}
+                  <div
+                    className={`p-3.5 rounded-xl border transition-all ${calculatedInnerDimensions.validationError
+                      ? 'bg-red-50/70 border-red-200'
+                      : calculatedInnerDimensions.isFlange
+                        ? 'bg-emerald-50/60 border-emerald-200'
+                        : 'bg-blue-50/60 border-blue-200'
+                      }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/60 pb-2 mb-3">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${calculatedInnerDimensions.validationError
+                            ? 'bg-red-600 text-white'
+                            : calculatedInnerDimensions.isFlange
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-blue-600 text-white'
+                            }`}
+                        >
+                          <Layers size={14} />
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-slate-800">Calculated Inner Dimensions (MM)</span>
+                          <span className="text-[10px] text-slate-500 block">Auto-calculated in real time from outer dimensions (Read-only)</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {calculatedInnerDimensions.isFlange ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            −60 mm Flange Allowance (30 mm per side)
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200">
+                            BOX Construction (Inner = Outer)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {calculatedInnerDimensions.validationError ? (
+                      <div className="flex items-center gap-2 text-xs text-red-700 bg-red-100/90 px-3 py-2 rounded-lg border border-red-200 font-medium">
+                        <AlertTriangle size={16} className="text-red-600 shrink-0" />
+                        <span>{calculatedInnerDimensions.validationError}</span>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner Length (MM)</span>
+                          <strong className="text-sm font-mono font-bold text-slate-900">{calculatedInnerDimensions.displayInnerL}</strong>
+                          {calculatedInnerDimensions.isFlange && calculatedInnerDimensions.innerLength !== null ? (
+                            <span className="text-[9.5px] text-emerald-700 block mt-0.5 font-medium">{formData.filterLength} − 60 mm</span>
+                          ) : (
+                            <span className="text-[9.5px] text-slate-400 block mt-0.5">Equal to outer length</span>
+                          )}
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner Width (MM)</span>
+                          <strong className="text-sm font-mono font-bold text-slate-900">{calculatedInnerDimensions.displayInnerW}</strong>
+                          {calculatedInnerDimensions.isFlange && calculatedInnerDimensions.innerWidth !== null ? (
+                            <span className="text-[9.5px] text-emerald-700 block mt-0.5 font-medium">{formData.filterWidth} − 60 mm</span>
+                          ) : (
+                            <span className="text-[9.5px] text-slate-400 block mt-0.5">Equal to outer width</span>
+                          )}
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner Depth (MM)</span>
+                          <strong className="text-sm font-mono font-bold text-slate-900">{calculatedInnerDimensions.displayInnerD}</strong>
+                          <span className="text-[9.5px] text-slate-400 block mt-0.5">Depth unchanged</span>
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Inner / Core Size</span>
+                          <strong className="text-xs font-mono font-bold text-indigo-700 truncate block">{calculatedInnerDimensions.summaryInner}</strong>
+                          <span className="text-[9.5px] text-indigo-600 block mt-0.5">Active airflow area</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
-
-              {/* Dimensional Rule Explanation */}
-              <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200 flex items-start gap-2">
-                <Info size={14} className="text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  {calculatedInnerDimensions.isFlange ? (
-                    <>
-                      <strong>FLANGE Construction:</strong> Enter outer casing dimensions. The system automatically subtracts the standard 60 mm flange allowance (30 mm per side) to calculate Inner Length and Inner Width. Inner Depth equals Outer Depth.
-                    </>
-                  ) : isCartridge ? (
-                    <>
-                      <strong>CARTRIDGE Construction:</strong> Enter cylindrical Outer Diameter, Inner / Core Diameter, and Length / Height in MM. Face / Media Velocity (FPM) and Airflow (CFM) apply where configured.
-                    </>
-                  ) : (
-                    <>
-                      <strong>{`${filterType || formData.constructionType || 'BOX'} Construction`}:</strong> Inner dimensions are strictly equal to outer dimensions without flange extension.
-                    </>
-                  )}
-                </span>
-              </div>
             </div>
           </div>
         )}
@@ -4113,23 +5078,34 @@ const ItemFormModal = ({
                   {isFilter && (
                     <>
                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                        <span className="text-[10px] text-slate-500 uppercase block font-semibold">Filter Type</span>
+                        <strong className="text-xs text-blue-700 font-bold">
+                          {FILTER_TYPE_MAP[selectedFilterType]?.label || 'NORMAL FILTER'}
+                        </strong>
+                      </div>
+
+                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                         <span className="text-[10px] text-slate-500 uppercase block font-semibold">Construction</span>
                         <strong className="text-xs text-purple-700 font-bold">{filterType || 'BOX'}</strong>
                       </div>
 
-                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                        <span className="text-[10px] text-slate-500 uppercase block font-semibold">Grade / Micron</span>
-                        <strong className="text-xs text-slate-800">
-                          {selectedFg?.filterGrade || 'Grade'} {selectedMicron ? `(${selectedMicron} µm)` : ''}
-                        </strong>
-                      </div>
+                      {!isCombination && (
+                        <>
+                          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Grade / Micron</span>
+                            <strong className="text-xs text-slate-800">
+                              {selectedFg?.filterGrade || 'Grade'} {selectedMicron ? `(${selectedMicron} µm)` : ''}
+                            </strong>
+                          </div>
 
-                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                        <span className="text-[10px] text-slate-500 uppercase block font-semibold">No. of Folds</span>
-                        <strong className="text-xs text-slate-800">
-                          {selectedVariantObj?.noOfFolds || formData.noOfFolds || <span className="text-amber-600 font-normal italic">Not configured</span>}
-                        </strong>
-                      </div>
+                          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 uppercase block font-semibold">No. of Folds</span>
+                            <strong className="text-xs text-slate-800">
+                              {selectedVariantObj?.noOfFolds || formData.noOfFolds || <span className="text-amber-600 font-normal italic">Not configured</span>}
+                            </strong>
+                          </div>
+                        </>
+                      )}
 
                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                         <span className="text-[10px] text-slate-500 uppercase block font-semibold">Operating Temperature</span>
@@ -4159,7 +5135,28 @@ const ItemFormModal = ({
                         </strong>
                       </div>
 
-                      {isCartridge ? (
+                      {isCombination ? (
+                        <div className="col-span-2 sm:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {combinationComputed.stages.map((st, sIdx) => (
+                            <div key={sIdx} className="bg-amber-50/50 p-3 rounded-lg border border-amber-200 space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10.5px] font-bold text-slate-800 uppercase">
+                                  Stage {sIdx + 1} ({st?.stageConst})
+                                </span>
+                                <span className="text-[10px] font-mono font-bold text-blue-700">
+                                  {st?.cfm ? `${st.cfm} CFM @ ${st.faceVelocity} FPM` : '—'}
+                                </span>
+                              </div>
+                              <div className="text-xs font-semibold text-slate-900">
+                                {st?.fgDoc?.filterGrade || 'Grade'} {st?.selectedMicron ? `(${st.selectedMicron} µm)` : ''} • {st?.media || '—'}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-700">
+                                Outer: {st?.summaryOuter} • Inner: {st?.summaryInner}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : isCartridge ? (
                         <>
                           <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 col-span-2 sm:col-span-1">
                             <span className="text-[10px] text-slate-500 uppercase block font-semibold">Cartridge Size (OD × ID × L)</span>
@@ -4174,13 +5171,18 @@ const ItemFormModal = ({
                               {formData.faceVelocity ? `${formData.faceVelocity} FPM` : '—'}
                             </strong>
                           </div>
+
+                          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Airflow Capacity</span>
+                            <strong className="text-xs font-mono font-bold text-blue-700">
+                              {calculatedCfm !== null ? `${calculatedCfm} CFM` : '—'}
+                            </strong>
+                          </div>
                         </>
                       ) : (
                         <>
                           <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 col-span-2 sm:col-span-1">
-                            <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                              {isCombination ? 'Overall Dimensions (L × B × D)' : 'Outer Dimensions (L × W × D)'}
-                            </span>
+                            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Outer Dimensions (L × W × D)</span>
                             <strong className="text-xs font-mono font-bold text-slate-900 block truncate">
                               {calculatedInnerDimensions.summaryOuter}
                             </strong>
@@ -4199,15 +5201,15 @@ const ItemFormModal = ({
                               {formData.faceVelocity ? `${formData.faceVelocity} FPM` : '—'}
                             </strong>
                           </div>
+
+                          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Airflow Capacity</span>
+                            <strong className="text-xs font-mono font-bold text-blue-700">
+                              {calculatedCfm !== null ? `${calculatedCfm} CFM` : '—'}
+                            </strong>
+                          </div>
                         </>
                       )}
-
-                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                        <span className="text-[10px] text-slate-500 uppercase block font-semibold">Airflow Capacity</span>
-                        <strong className="text-xs font-mono font-bold text-blue-700">
-                          {calculatedCfm !== null ? `${calculatedCfm} CFM` : '—'}
-                        </strong>
-                      </div>
                     </>
                   )}
                 </div>

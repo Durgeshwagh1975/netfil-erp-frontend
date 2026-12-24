@@ -104,33 +104,46 @@ async function compileJsx(relPath, customRequire) {
   return mod.exports;
 }
 
-describe("Filter Catalog Cartridge & Combination Construction Types - Frontend", () => {
-  test("Constants & variant compatibility strictly support BOX, FLANGE, CARTRIDGE, and COMBINATION", () => {
+describe("Filter Catalog Filter Types & Construction Logic - Frontend", () => {
+  test("Constants separate Filter Types (NORMAL, CARTRIDGE, COMBINATION) from Construction Types (BOX, FLANGE, DIN, LUG)", () => {
+    assert.deepEqual(
+      itemFormConstants.FILTER_TYPE_OPTIONS.map((o) => o.id),
+      ["NORMAL", "CARTRIDGE", "COMBINATION"]
+    );
     assert.deepEqual(
       itemFormConstants.FILTER_CONSTRUCTION_OPTIONS.map((o) => [o.id, o.codePrefix]),
       [
         ["BOX", "NFB"],
         ["FLANGE", "NFF"],
-        ["CARTRIDGE", "NFCR"],
-        ["COMBINATION", "NFCM"],
+        ["DIN", "NFD"],
+        ["LUG", "NFL"],
       ]
     );
 
+    assert.deepEqual(itemFormConstants.getConstructionOptionsForFilterType("NORMAL").map((o) => o.id), ["BOX", "FLANGE"]);
+    assert.deepEqual(itemFormConstants.getConstructionOptionsForFilterType("CARTRIDGE").map((o) => o.id), ["DIN", "LUG"]);
+    assert.deepEqual(itemFormConstants.getConstructionOptionsForFilterType("COMBINATION").map((o) => o.id), ["BOX", "FLANGE"]);
+
+    // Legacy normalization treats older records as NORMAL
+    assert.equal(itemFormConstants.normalizeFilterTypeValue("", "BOX"), "NORMAL");
+    assert.equal(itemFormConstants.normalizeFilterTypeValue("FLANGE", "FLANGE"), "NORMAL");
+    assert.equal(itemFormConstants.normalizeFilterTypeValue("PRE/FINE", "BOX"), "NORMAL");
+    assert.equal(itemFormConstants.normalizeFilterTypeValue("CARTRIDGE", "DIN"), "CARTRIDGE");
+    assert.equal(itemFormConstants.normalizeFilterTypeValue("COMBINATION", "FLANGE"), "COMBINATION");
+
     const vBox = { filterClass: "Super", filterType: "Box", temperature: "50-500" };
     const vFlange = { filterClass: "Super", filterType: "Flange", temperature: "50-500" };
-    const vCart = { filterClass: "Cartridge", filterType: "Cartridge", temperature: "50-500" };
-    const vComb = { filterClass: "Combination", filterType: "Combination", temperature: "50-500" };
+    const vDin = { filterClass: "Cartridge", filterType: "DIN", temperature: "50-500" };
+    const vLug = { filterClass: "Cartridge", filterType: "LUG", temperature: "50-500" };
 
-    assert.equal(itemFormConstants.isVariantCompatible(vCart, { constructionType: "CARTRIDGE", temperatureRange: "20–70 °C" }), true);
-    assert.equal(itemFormConstants.isVariantCompatible(vBox, { constructionType: "CARTRIDGE", temperatureRange: "20–70 °C" }), false);
-    assert.equal(itemFormConstants.isVariantCompatible(vFlange, { constructionType: "CARTRIDGE", temperatureRange: "20–70 °C" }), false);
-
-    assert.equal(itemFormConstants.isVariantCompatible(vComb, { constructionType: "COMBINATION", temperatureRange: "20–70 °C" }), true);
-    assert.equal(itemFormConstants.isVariantCompatible(vBox, { constructionType: "COMBINATION", temperatureRange: "20–70 °C" }), false);
-    assert.equal(itemFormConstants.isVariantCompatible(vCart, { constructionType: "COMBINATION", temperatureRange: "20–70 °C" }), false);
+    // When dedicated DIN/LUG variants exist on a grade, restrict to DIN/LUG; when none exist, fall back cleanly
+    assert.equal(itemFormConstants.isVariantCompatible(vDin, { constructionType: "DIN", temperatureRange: "20–70 °C", allVariants: [vBox, vFlange, vDin] }), true);
+    assert.equal(itemFormConstants.isVariantCompatible(vBox, { constructionType: "DIN", temperatureRange: "20–70 °C", allVariants: [vBox, vFlange, vDin] }), false);
+    assert.equal(itemFormConstants.isVariantCompatible(vBox, { constructionType: "LUG", temperatureRange: "20–70 °C", allVariants: [vBox, vFlange] }), true);
+    assert.equal(itemFormConstants.isVariantCompatible(vLug, { constructionType: "LUG", temperatureRange: "20–70 °C", allVariants: [vBox, vLug] }), true);
   });
 
-  test("DrawingSelector compatibility strictly filters drawings by BOX, FLANGE, CARTRIDGE, and COMBINATION", async () => {
+  test("DrawingSelector compatibility strictly filters drawings by BOX, FLANGE, DIN, and LUG", async () => {
     const drawingSelectorMod = await compileJsx("src/components/drawing/DrawingSelector.jsx", (id) => {
       if (id === "react") return { default: {}, useState: () => [null, () => {}], useEffect: () => {}, useRef: () => ({}), useMemo: (f) => f(), useCallback: (f) => f };
       if (id === "../../features/drawingMaster/drawingMasterApi") return { useGetDrawingsByFilterGradeQuery: () => ({ data: null, isFetching: false }) };
@@ -143,21 +156,21 @@ describe("Filter Catalog Cartridge & Combination Construction Types - Frontend",
     const { isDrawingCompatibleWithConstruction } = drawingSelectorMod;
     const boxDrw = { drawingType: "BOX", constructionType: "BOX" };
     const flgDrw = { drawingType: "FLANGE", constructionType: "FLANGE" };
-    const crtDrw = { drawingType: "CARTRIDGE", constructionType: "CARTRIDGE" };
-    const cmbDrw = { drawingType: "COMBINATION", constructionType: "COMBINATION" };
+    const dinDrw = { drawingType: "DIN", constructionType: "DIN" };
+    const lugDrw = { drawingType: "LUG", constructionType: "LUG" };
 
-    assert.equal(isDrawingCompatibleWithConstruction(crtDrw, "CARTRIDGE"), true);
-    assert.equal(isDrawingCompatibleWithConstruction(boxDrw, "CARTRIDGE"), false);
-    assert.equal(isDrawingCompatibleWithConstruction(flgDrw, "CARTRIDGE"), false);
-    assert.equal(isDrawingCompatibleWithConstruction(cmbDrw, "CARTRIDGE"), false);
+    assert.equal(isDrawingCompatibleWithConstruction(dinDrw, "DIN"), true);
+    assert.equal(isDrawingCompatibleWithConstruction(boxDrw, "DIN"), false);
+    assert.equal(isDrawingCompatibleWithConstruction(flgDrw, "DIN"), false);
+    assert.equal(isDrawingCompatibleWithConstruction(lugDrw, "DIN"), false);
 
-    assert.equal(isDrawingCompatibleWithConstruction(cmbDrw, "COMBINATION"), true);
-    assert.equal(isDrawingCompatibleWithConstruction(crtDrw, "COMBINATION"), false);
-    assert.equal(isDrawingCompatibleWithConstruction(boxDrw, "COMBINATION"), false);
-    assert.equal(isDrawingCompatibleWithConstruction(flgDrw, "COMBINATION"), false);
+    assert.equal(isDrawingCompatibleWithConstruction(lugDrw, "LUG"), true);
+    assert.equal(isDrawingCompatibleWithConstruction(dinDrw, "LUG"), false);
+    assert.equal(isDrawingCompatibleWithConstruction(boxDrw, "BOX"), true);
+    assert.equal(isDrawingCompatibleWithConstruction(dinDrw, "BOX"), false);
   });
 
-  test("ItemFormModal renders CARTRIDGE & COMBINATION below BOX & FLANGE, previews NFCR/NFCM codes, computes Inner=Outer, and preserves edit mode", async () => {
+  test("ItemFormModal separates Filter Type in Step 2, drives dynamic Step 3 constructions/dimensions (Normal, Cartridge DIN/LUG, Combination 2-stage + media), and preserves legacy edit mode", async () => {
     const hooks = createHooks();
     const uiStubs = {
       Button: ({ children, onClick, disabled, ...rest }) => hooks.React.createElement("button", { onClick, disabled, ...rest }, children),
@@ -168,29 +181,47 @@ describe("Filter Catalog Cartridge & Combination Construction Types - Frontend",
       Select: ({ children, ...props }) => hooks.React.createElement("select", props, children),
     };
 
-    const gradeDoc = {
-      _id: "fg-13",
-      filterGrade: "Grade 13",
-      eurovent: "EU-13",
+    const grade6Doc = {
+      _id: "fg-6",
+      filterGrade: "Grade 6",
+      eurovent: "EU-06",
       status: "active",
       variants: [
-        { _id: "v-box", filterClass: "Super", filterType: "Box", temperature: "50-500", efficiency: "99.997% @ 0.3 micron", noOfFolds: "35-38" },
-        { _id: "v-crt", filterClass: "Cartridge", filterType: "Cartridge", temperature: "50-500", efficiency: "99.997% @ 0.3 micron", noOfFolds: "60-64" },
-        { _id: "v-cmb", filterClass: "Combination", filterType: "Combination", temperature: "50-500", efficiency: "99.997% @ 0.3 micron", noOfFolds: "48-52" },
+        { _id: "v-6-box", filterClass: "Fine", filterType: "Box", temperature: "50 - 70", media: "Synthetic Non Woven + HDPE", efficiency: "99% @ 5 micron", noOfFolds: "35-38" },
+        { _id: "v-6-flg", filterClass: "Fine", filterType: "Flange", temperature: "50 - 70", media: "Fire Retardant Glass Fiber", efficiency: "99% @ 5 micron", noOfFolds: "35-38" },
+        { _id: "v-6-din", filterClass: "Cartridge", filterType: "DIN", temperature: "50 - 70", media: "Sub Micronic Fiber Glass", efficiency: "99% @ 5 micron", noOfFolds: "60-64" },
+      ],
+    };
+
+    const grade3Doc = {
+      _id: "fg-3",
+      filterGrade: "Grade 3",
+      eurovent: "EU-03",
+      status: "active",
+      variants: [
+        { _id: "v-3-box", filterClass: "Pre", filterType: "Box", temperature: "50 - 70", media: "Alu Mesh", efficiency: "90% @ 20 micron", noOfFolds: "10-12" },
+        { _id: "v-3-flg", filterClass: "Pre", filterType: "Flange", temperature: "50 - 70", media: "Synthetic Non Woven + HDPE", efficiency: "90% @ 20 micron", noOfFolds: "10-12" },
       ],
     };
 
     const nextCodeMap = {
       BOX: "NFB-0008",
       FLANGE: "NFF-0012",
-      CARTRIDGE: "NFCR-0003",
-      COMBINATION: "NFCM-0002",
+      DIN: "NFD-0003",
+      LUG: "NFL-0004",
     };
 
-    const mod = await compileJsx("src/pages/items/ItemFormModal.jsx", (id) => {
-      if (id === "react") return { ...hooks.React, default: hooks.React };
+    const buildModule = (mockHooks) => compileJsx("src/pages/items/ItemFormModal.jsx", (id) => {
+      if (id === "react") return { ...mockHooks.React, default: mockHooks.React };
       if (id === "lucide-react") return iconStub;
-      const subcomp = tryResolveItemFormSubcomponent(id, { React: hooks.React, icons: iconStub, uiStubs, priceHelper: rawMaterialPriceHelper });
+      const subcomp = tryResolveItemFormSubcomponent(id, { React: mockHooks.React, icons: iconStub, uiStubs: {
+        Button: ({ children, onClick, disabled, ...rest }) => mockHooks.React.createElement("button", { onClick, disabled, ...rest }, children),
+        Modal: ({ isOpen, title, children, footer }) => (isOpen ? mockHooks.React.createElement("div", { "data-modal": title }, title, children, footer) : null),
+        Alert: ({ message, children }) => mockHooks.React.createElement("div", { "data-alert": true }, message || children),
+        FormField: ({ label, children }) => mockHooks.React.createElement("label", {}, label, children),
+        Input: (props) => mockHooks.React.createElement("input", props),
+        Select: ({ children, ...props }) => mockHooks.React.createElement("select", props, children),
+      }, priceHelper: rawMaterialPriceHelper });
       if (subcomp) return subcomp;
       if (id === "./components/itemFormConstants") return itemFormConstants;
       if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
@@ -218,180 +249,163 @@ describe("Filter Catalog Cartridge & Combination Construction Types - Frontend",
           useGetItemCategoriesQuery: () => ({ data: { itemCategories: [{ _id: "cat-f", categoryName: "Filter", categoryCode: "FILTER", itemGroup: "grp-f", status: "active" }] } }),
           useGetCategorySpecificationsQuery: () => ({ data: { specifications: [] } }),
           useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS", uomName: "Numbers", status: "active" }] } }),
-          useGetFilterGradesQuery: () => ({ data: { filterGrades: [gradeDoc] } }),
+          useGetFilterGradesQuery: () => ({ data: { filterGrades: [grade6Doc, grade3Doc] } }),
           useGetSpecificationsQuery: () => ({ data: { specifications: [] } }),
           useLazyLookupFaceVelocityQuery: () => [() => ({ unwrap: async () => ({ matched: true, configuration: { _id: "fv-1", faceVelocity: 500, minDepth: 50, maxDepth: 650 } }) }), { isFetching: false }],
         };
       }
       if (id === "../../features/stores/storesApi") return { useGetBinsQuery: () => ({ data: { bins: [] } }) };
-      if (id === "../../components/ui/Modal") return uiStubs.Modal;
-      if (id === "../../components/ui/Button") return uiStubs.Button;
-      if (id === "../../components/ui/Alert") return uiStubs.Alert;
-      if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
-      throw new Error(`Unexpected ItemFormModal import: ${id}`);
-    });
-
-    const ItemFormModal = mod.default || mod;
-
-    const render = (props) => {
-      hooks.reset();
-      return ItemFormModal(props);
-    };
-
-    // 1. Create flow in filterOnly mode: Step 2 -> Step 3
-    let tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    // Flush chained effects (itemGroup -> itemCategory -> inventoryUom)
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    const nameInput = collectNodes(tree, (n) => n.type === "input" && n.props?.name === "itemName")[0];
-    nameInput.props.onChange({ target: { name: "itemName", value: "Cartridge Test Filter" } });
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    const nextBtn = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Next"))[0];
-    nextBtn.props.onClick();
-
-    // Step 3 renders all 4 Construction cards in order
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    const buttons = collectNodes(tree, (n) => n.type === "button");
-    const constructionLabels = buttons
-      .map((b) => textContent(b))
-      .filter((t) => /Construction/.test(t));
-    assert.equal(constructionLabels.length, 4);
-    assert.ok(constructionLabels[0].includes("BOX Construction") && constructionLabels[0].includes("NFB Series"));
-    assert.ok(constructionLabels[1].includes("FLANGE Construction") && constructionLabels[1].includes("NFF Series"));
-    assert.ok(constructionLabels[2].includes("CARTRIDGE Construction") && constructionLabels[2].includes("NFCR Series"));
-    assert.ok(constructionLabels[3].includes("COMBINATION Construction") && constructionLabels[3].includes("NFCM Series"));
-
-    // Select CARTRIDGE -> previews NFCR-0003 and renders Cartridge dimension inputs
-    const crtBtn = buttons.find((b) => textContent(b).includes("CARTRIDGE Construction"));
-    crtBtn.props.onClick();
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    const step3CrtText = textContent(tree);
-    assert.ok(step3CrtText.includes("NFCR-0003"));
-    assert.ok(step3CrtText.includes("CARTRIDGE • NFCR Series"));
-    assert.ok(step3CrtText.includes("Outer Diameter (MM)"));
-    assert.ok(step3CrtText.includes("Inner Diameter / Core Diameter (MM)"));
-    assert.ok(step3CrtText.includes("Length / Height (MM)"));
-    assert.ok(step3CrtText.includes("Face / Media Velocity (FPM)"));
-    assert.ok(step3CrtText.includes("Airflow (CFM)"));
-    assert.ok(!step3CrtText.includes("Custom Filter Box Size (MM)"));
-
-    // Select COMBINATION -> previews NFCM-0002 and renders Overall dimensions + Inner = Outer
-    const cmbBtn = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("COMBINATION Construction"))[0];
-    cmbBtn.props.onClick();
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    const step3CmbText = textContent(tree);
-    assert.ok(step3CmbText.includes("NFCM-0002"));
-    assert.ok(step3CmbText.includes("COMBINATION • NFCM Series"));
-    assert.ok(step3CmbText.includes("Overall Length (MM)"));
-    assert.ok(step3CmbText.includes("Overall Breadth (MM)"));
-    assert.ok(step3CmbText.includes("Overall Depth (MM)"));
-    assert.ok(step3CmbText.includes("Face Velocity (FPM)"));
-    assert.ok(step3CmbText.includes("Airflow (CFM)"));
-    assert.ok(step3CmbText.includes("COMBINATION Construction (Inner = Outer)"));
-
-    // Select FLANGE -> preserves FLANGE Custom Filter Box Size & −60 mm Flange Allowance
-    const flgBtn = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("FLANGE Construction"))[0];
-    flgBtn.props.onClick();
-    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    const step3FlgText = textContent(tree);
-    assert.ok(step3FlgText.includes("Custom Filter Box Size (MM)"));
-    assert.ok(step3FlgText.includes("−60 mm Flange Allowance"));
-
-    // 2. Edit flow loads existing CARTRIDGE filter without overwriting constructionType to BOX
-    const editHooks = createHooks();
-    const editMod = await compileJsx("src/pages/items/ItemFormModal.jsx", (id) => {
-      if (id === "react") return { ...editHooks.React, default: editHooks.React };
-      if (id === "lucide-react") return iconStub;
-      const subcomp = tryResolveItemFormSubcomponent(id, { React: editHooks.React, icons: iconStub, uiStubs: {
-        Button: ({ children, onClick, disabled, ...rest }) => editHooks.React.createElement("button", { onClick, disabled, ...rest }, children),
-        Modal: ({ isOpen, title, children, footer }) => (isOpen ? editHooks.React.createElement("div", { "data-modal": title }, title, children, footer) : null),
-        Alert: ({ message, children }) => editHooks.React.createElement("div", { "data-alert": true }, message || children),
-        FormField: ({ label, children }) => editHooks.React.createElement("label", {}, label, children),
-        Input: (props) => editHooks.React.createElement("input", props),
-        Select: ({ children, ...props }) => editHooks.React.createElement("select", props, children),
-      }, priceHelper: rawMaterialPriceHelper });
-      if (subcomp) return subcomp;
-      if (id === "./components/itemFormConstants") return itemFormConstants;
-      if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
-      if (id === "../../utils/itemListingFilters") return listingHelpers;
-      if (id === "../../utils/rawMaterialPriceHelper") return rawMaterialPriceHelper;
-      if (id === "../../components/drawing/DrawingSelector") return () => null;
-      if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;
-      if (id === "../../features/products/productsApi") {
-        return new Proxy({
-          useGetNextItemCodeQuery: () => ({ data: null, isFetching: false }),
-        }, {
-          get(target, prop) {
-            if (prop in target) return target[prop];
-            if (String(prop).endsWith("Mutation")) return () => [async () => ({}), { isLoading: false }];
-            return () => ({ data: {} });
-          },
-        });
-      }
-      if (id === "../../features/masterData/masterDataApi") {
-        return {
-          useGetItemGroupsQuery: () => ({ data: { itemGroups: [{ _id: "grp-f", groupName: "Filter", applicableProductTypes: ["FILTER"], status: "active" }] } }),
-          useGetItemCategoriesQuery: () => ({ data: { itemCategories: [{ _id: "cat-f", categoryName: "Filter", categoryCode: "FILTER", itemGroup: "grp-f", status: "active" }] } }),
-          useGetCategorySpecificationsQuery: () => ({ data: { specifications: [] } }),
-          useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS", uomName: "Numbers", status: "active" }] } }),
-          useGetFilterGradesQuery: () => ({ data: { filterGrades: [gradeDoc] } }),
-          useGetSpecificationsQuery: () => ({ data: { specifications: [] } }),
-          useLazyLookupFaceVelocityQuery: () => [() => ({ unwrap: async () => ({ matched: true, configuration: { _id: "fv-1", faceVelocity: 500, minDepth: 50, maxDepth: 650 } }) }), { isFetching: false }],
-        };
-      }
-      if (id === "../../features/stores/storesApi") return { useGetBinsQuery: () => ({ data: { bins: [] } }) };
-      if (id === "../../components/ui/Modal") return ({ isOpen, title, children, footer }) => (isOpen ? editHooks.React.createElement("div", { "data-modal": title }, title, children, footer) : null);
-      if (id === "../../components/ui/Button") return ({ children, onClick, disabled, ...rest }) => editHooks.React.createElement("button", { onClick, disabled, ...rest }, children);
-      if (id === "../../components/ui/Alert") return ({ message, children }) => editHooks.React.createElement("div", { "data-alert": true }, message || children);
+      if (id === "../../components/ui/Modal") return ({ isOpen, title, children, footer }) => (isOpen ? mockHooks.React.createElement("div", { "data-modal": title }, title, children, footer) : null);
+      if (id === "../../components/ui/Button") return ({ children, onClick, disabled, ...rest }) => mockHooks.React.createElement("button", { onClick, disabled, ...rest }, children);
+      if (id === "../../components/ui/Alert") return ({ message, children }) => mockHooks.React.createElement("div", { "data-alert": true }, message || children);
       if (id === "../../components/ui/FormField") return {
-        FormField: ({ label, children }) => editHooks.React.createElement("label", {}, label, children),
-        Input: (props) => editHooks.React.createElement("input", props),
-        Select: ({ children, ...props }) => editHooks.React.createElement("select", props, children),
+        FormField: ({ label, children }) => mockHooks.React.createElement("label", {}, label, children),
+        Input: (props) => mockHooks.React.createElement("input", props),
+        Select: ({ children, ...props }) => mockHooks.React.createElement("select", props, children),
       };
       throw new Error(`Unexpected ItemFormModal import: ${id}`);
     });
-    const EditItemFormModal = editMod.default || editMod;
-    const editProps = {
-      isOpen: true,
-      filterOnly: true,
-      item: {
-        _id: "item-crt-1",
-        itemCode: "NFCR-0001",
-        itemName: "Existing Cartridge",
-        productType: "FILTER",
-        itemCategory: "cat-f",
-        inventoryUom: "uom-nos",
-        filterGrade: "fg-13",
-        filterGradeVariant: "v-crt",
-        constructionType: "CARTRIDGE",
-        filterType: "CARTRIDGE",
-        outerDiameter: 320,
-        innerDiameter: 220,
-        outerLength: 600,
-        faceVelocity: 500,
-        cfm: 1450,
-        temperatureRange: "20–70 °C",
-        bonding: "PU",
-        gasketMoc: "EPDM",
-        moc: "SS304",
-        status: "active",
-      },
-      onClose: () => {},
-      onSuccess: () => {},
-    };
-    const renderEdit = () => {
-      editHooks.reset();
-      return EditItemFormModal(editProps);
-    };
-    let editTree = renderEdit();
-    editTree = renderEdit();
-    assert.ok(textContent(editTree).includes("NFCR-0001"));
-    const editNextBtn = collectNodes(editTree, (n) => n.type === "button" && textContent(n).includes("Next"))[0];
-    editNextBtn.props.onClick();
-    editTree = renderEdit();
-    const editStep3Text = textContent(editTree);
-    assert.ok(editStep3Text.includes("CARTRIDGE • NFCR Series"));
-    assert.ok(editStep3Text.includes("Cartridge Dimensional Summary (MM)"));
-    assert.ok(editStep3Text.includes("OD 320 × ID 220 × L 600 mm"));
+
+    const mod = await buildModule(hooks);
+    const ItemFormModal = mod.default || mod;
+    const render = (props) => { hooks.reset(); return ItemFormModal(props); };
+
+    // Step 2: Shows Filter Type cards (NORMAL FILTER, CARTRIDGE FILTER, COMBINATION FILTER)
+    let tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    const step2Text = textContent(tree);
+    assert.ok(step2Text.includes("NORMAL FILTER"));
+    assert.ok(step2Text.includes("CARTRIDGE FILTER"));
+    assert.ok(step2Text.includes("COMBINATION FILTER"));
+
+    const nameInput = collectNodes(tree, (n) => n.type === "input" && n.props?.name === "itemName")[0];
+    nameInput.props.onChange({ target: { name: "itemName", value: "Test Filter" } });
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+
+    // A) NORMAL FILTER -> Step 3 shows only BOX & FLANGE (never CARTRIDGE/COMBINATION)
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Next"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    const normalStep3 = textContent(tree);
+    assert.ok(normalStep3.includes("BOX Construction"));
+    assert.ok(normalStep3.includes("FLANGE Construction"));
+    assert.ok(!normalStep3.includes("CARTRIDGE Construction"));
+    assert.ok(!normalStep3.includes("COMBINATION Construction"));
+
+    // B) Switch back to Step 2 and choose CARTRIDGE FILTER -> Step 3 shows only DIN & LUG + OD/ID/L fields & NFD/NFL codes
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Back"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("CARTRIDGE FILTER"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Next"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+
+    const cartStep3 = textContent(tree);
+    assert.ok(cartStep3.includes("DIN Construction"));
+    assert.ok(cartStep3.includes("LUG Construction"));
+    assert.ok(!cartStep3.includes("BOX Construction"));
+    assert.ok(cartStep3.includes("Outer Diameter (MM)"));
+    assert.ok(cartStep3.includes("Inner Diameter / Core Diameter (MM)"));
+    assert.ok(cartStep3.includes("Length / Height (MM)"));
+
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("DIN Construction"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    assert.ok(textContent(tree).includes("NFD-0003"));
+
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("LUG Construction"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    assert.ok(textContent(tree).includes("NFL-0004"));
+
+    // C) Switch to COMBINATION FILTER -> Step 3 shows 2-stage Grade/Micron, BOX/FLANGE constructions, 2-stage Media, and 2-stage Dimensions
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Back"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("COMBINATION FILTER"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Next"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+
+    const comboStep3 = textContent(tree);
+    assert.ok(comboStep3.includes("Stage 1 Filter Grade"));
+    assert.ok(comboStep3.includes("Stage 2 Filter Grade"));
+    assert.ok(comboStep3.includes("Stage 1 Filter Media"));
+    assert.ok(comboStep3.includes("Stage 2 Filter Media"));
+    assert.ok(comboStep3.includes("Stage 1 Filter Dimensions (MM)"));
+    assert.ok(comboStep3.includes("Stage 2 Filter Dimensions (MM)"));
+
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("FLANGE Construction"))[0].props.onClick();
+    tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
+    assert.ok(textContent(tree).includes("NFF-0012"));
+
+    // Edit Mode: existing legacy filter (empty filterType) loads as NORMAL FILTER, COMBINATION loads both stages cleanly
+    const legacyHooks = createHooks();
+    const legacyMod = await buildModule(legacyHooks);
+    const EditForm = legacyMod.default || legacyMod;
+    const renderEdit = (it) => { legacyHooks.reset(); return EditForm({ isOpen: true, item: it, onClose: () => {}, onSuccess: () => {} }); };
+
+    let editLegacyTree = renderEdit({
+      _id: "item-legacy-1",
+      itemCode: "NFF-0001",
+      itemName: "Legacy Flange HEPA",
+      productType: "FILTER",
+      itemCategory: "cat-f",
+      inventoryUom: "uom-nos",
+      filterGrade: "fg-6",
+      filterGradeVariant: "v-6-flg",
+      constructionType: "FLANGE",
+      filterType: "",
+      outerLength: 610,
+      outerWidth: 610,
+      outerDepth: 150,
+      temperatureRange: "20–70 °C",
+      bonding: "PU",
+      gasketMoc: "EPDM",
+      moc: "SS304",
+      status: "active",
+    });
+    editLegacyTree = renderEdit({
+      _id: "item-legacy-1",
+      itemCode: "NFF-0001",
+      itemName: "Legacy Flange HEPA",
+      productType: "FILTER",
+      itemCategory: "cat-f",
+      inventoryUom: "uom-nos",
+      filterGrade: "fg-6",
+      filterGradeVariant: "v-6-flg",
+      constructionType: "FLANGE",
+      filterType: "",
+      outerLength: 610,
+      outerWidth: 610,
+      outerDepth: 150,
+      temperatureRange: "20–70 °C",
+      bonding: "PU",
+      gasketMoc: "EPDM",
+      moc: "SS304",
+      status: "active",
+    });
+    collectNodes(editLegacyTree, (n) => n.type === "button" && textContent(n).includes("Next"))[0].props.onClick();
+    editLegacyTree = renderEdit({
+      _id: "item-legacy-1",
+      itemCode: "NFF-0001",
+      itemName: "Legacy Flange HEPA",
+      productType: "FILTER",
+      itemCategory: "cat-f",
+      inventoryUom: "uom-nos",
+      filterGrade: "fg-6",
+      filterGradeVariant: "v-6-flg",
+      constructionType: "FLANGE",
+      filterType: "",
+      outerLength: 610,
+      outerWidth: 610,
+      outerDepth: 150,
+      temperatureRange: "20–70 °C",
+      bonding: "PU",
+      gasketMoc: "EPDM",
+      moc: "SS304",
+      status: "active",
+    });
+    const legacyStep3 = textContent(editLegacyTree);
+    assert.ok(legacyStep3.includes("NORMAL FILTER"));
+    assert.ok(legacyStep3.includes("FLANGE • NFF Series"));
+    assert.ok(legacyStep3.includes("−60 mm Flange Allowance"));
   });
 });

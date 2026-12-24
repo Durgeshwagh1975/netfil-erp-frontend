@@ -257,6 +257,61 @@ export const isTemperatureCompatible = (variantTempStr, selectedTempStr) => {
 /**
  * Checks whether a Technical Variant is compatible with both Construction Type and Temperature Range.
  */
+/**
+ * High-level Filter Type options selected on Filter Details (Step 2).
+ */
+export const FILTER_TYPE_OPTIONS = [
+  {
+    id: 'NORMAL',
+    label: 'NORMAL FILTER',
+    shortLabel: 'Normal Filter',
+    description: 'Standard single-stage panel/box or flange air filter (BOX / FLANGE)',
+    color: 'blue',
+  },
+  {
+    id: 'CARTRIDGE',
+    label: 'CARTRIDGE FILTER',
+    shortLabel: 'Cartridge Filter',
+    description: 'Cylindrical or pleated filter element (DIN / LUG)',
+    color: 'purple',
+  },
+  {
+    id: 'COMBINATION',
+    label: 'COMBINATION FILTER',
+    shortLabel: 'Combination Filter',
+    description: 'Two-stage multi-grade filter with independent stage specs & media (BOX / FLANGE)',
+    color: 'amber',
+  },
+];
+
+export const FILTER_TYPE_MAP = Object.fromEntries(
+  FILTER_TYPE_OPTIONS.map((opt) => [opt.id, opt])
+);
+
+export const ALLOWED_FILTER_TYPES = FILTER_TYPE_OPTIONS.map((opt) => opt.id);
+
+/**
+ * Normalizes a persisted or incoming Filter item's filterType into NORMAL | CARTRIDGE | COMBINATION.
+ * All legacy filters without filterType (or with legacy BOX/FLANGE/HEPA/PRE_FINE values) map to NORMAL.
+ */
+export const normalizeFilterTypeValue = (filterType = '', constructionType = '', combinationStages = []) => {
+  const rawFt = String(filterType || '').trim().toUpperCase();
+  if (rawFt === 'NORMAL' || rawFt === 'NORMAL FILTER') return 'NORMAL';
+  if (rawFt === 'CARTRIDGE' || rawFt === 'CARTRIDGE FILTER') return 'CARTRIDGE';
+  if (rawFt === 'COMBINATION' || rawFt === 'COMBINATION FILTER') return 'COMBINATION';
+  const rawConst = String(constructionType || '').trim().toUpperCase();
+  if (rawConst === 'DIN' || rawConst === 'LUG') return 'CARTRIDGE';
+  if (Array.isArray(combinationStages) && combinationStages.length > 0) return 'COMBINATION';
+  return 'NORMAL';
+};
+
+/**
+ * Filter Construction Type definitions mapped to their sequential item-code series:
+ * - BOX -> NFB-XXXX
+ * - FLANGE -> NFF-XXXX
+ * - DIN -> NFD-XXXX
+ * - LUG -> NFL-XXXX
+ */
 export const FILTER_CONSTRUCTION_OPTIONS = [
   {
     id: 'BOX',
@@ -277,22 +332,22 @@ export const FILTER_CONSTRUCTION_OPTIONS = [
     color: 'emerald',
   },
   {
-    id: 'CARTRIDGE',
-    label: 'CARTRIDGE Construction',
-    seriesLabel: 'NFCR Series',
-    codePrefix: 'NFCR',
-    defaultPreviewCode: 'NFCR-0001',
-    description: 'Pleated or cylindrical cartridge element',
+    id: 'DIN',
+    label: 'DIN Construction',
+    seriesLabel: 'NFD Series',
+    codePrefix: 'NFD',
+    defaultPreviewCode: 'NFD-0001',
+    description: 'DIN head/frame cartridge end-cap mounting',
     color: 'purple',
   },
   {
-    id: 'COMBINATION',
-    label: 'COMBINATION Construction',
-    seriesLabel: 'NFCM Series',
-    codePrefix: 'NFCM',
-    defaultPreviewCode: 'NFCM-0001',
-    description: 'Combined multi-stage filter construction',
-    color: 'amber',
+    id: 'LUG',
+    label: 'LUG Construction',
+    seriesLabel: 'NFL Series',
+    codePrefix: 'NFL',
+    defaultPreviewCode: 'NFL-0001',
+    description: '3-lug / bayonet twist-lock cartridge mounting',
+    color: 'indigo',
   },
 ];
 
@@ -302,33 +357,70 @@ export const FILTER_CONSTRUCTION_MAP = Object.fromEntries(
 
 export const ALLOWED_FILTER_CONSTRUCTIONS = FILTER_CONSTRUCTION_OPTIONS.map((opt) => opt.id);
 
-export const isVariantCompatible = (v, { filterType, constructionType, temperatureRange, temperatureRating } = {}) => {
+export const CONSTRUCTION_BY_FILTER_TYPE = Object.freeze({
+  NORMAL: ['BOX', 'FLANGE'],
+  CARTRIDGE: ['DIN', 'LUG'],
+  COMBINATION: ['BOX', 'FLANGE'],
+});
+
+export const getConstructionOptionsForFilterType = (selectedFilterType = 'NORMAL') => {
+  const normFt = normalizeFilterTypeValue(selectedFilterType);
+  const allowedIds = CONSTRUCTION_BY_FILTER_TYPE[normFt] || ['BOX', 'FLANGE'];
+  return allowedIds.map((id) => {
+    const base = FILTER_CONSTRUCTION_MAP[id];
+    if (!base) return null;
+    if (normFt === 'COMBINATION') {
+      return {
+        ...base,
+        description: id === 'BOX'
+          ? 'Both filter stages use BOX construction'
+          : 'Larger stage uses FLANGE, smaller stage uses BOX based on dimensions',
+      };
+    }
+    return base;
+  }).filter(Boolean);
+};
+
+export const isVariantCompatible = (v, { filterType, constructionType, temperatureRange, temperatureRating, allVariants } = {}) => {
   if (!v) return false;
 
-  // 1. Construction type compatibility (BOX, FLANGE, CARTRIDGE, COMBINATION)
-  const targetConstruction = (filterType || constructionType || '').toUpperCase().trim();
+  // 1. Construction type compatibility (BOX, FLANGE, DIN, LUG)
+  const rawConstruction = (constructionType || '').toUpperCase().trim();
+  const rawFilterType = (filterType || '').toUpperCase().trim();
+  const targetConstruction = ALLOWED_FILTER_CONSTRUCTIONS.includes(rawConstruction)
+    ? rawConstruction
+    : (ALLOWED_FILTER_CONSTRUCTIONS.includes(rawFilterType) ? rawFilterType : '');
+
   if (targetConstruction) {
     const vType = (v.filterType || v.mountingType || '').toUpperCase().trim();
     if (vType) {
       if (
         targetConstruction === 'BOX' &&
-        (vType.includes('FLANGE') || vType.includes('CARTRIDGE') || vType.includes('COMBINATION')) &&
+        (vType.includes('FLANGE') || vType.includes('DIN') || vType.includes('LUG') || vType.includes('CARTRIDGE')) &&
         !vType.includes('BOX')
       ) {
         return false;
       }
       if (
         targetConstruction === 'FLANGE' &&
-        (vType.includes('BOX') || vType.includes('CARTRIDGE') || vType.includes('COMBINATION')) &&
+        (vType.includes('BOX') || vType.includes('DIN') || vType.includes('LUG') || vType.includes('CARTRIDGE')) &&
         !vType.includes('FLANGE')
       ) {
         return false;
       }
-      if (targetConstruction === 'CARTRIDGE' && !vType.includes('CARTRIDGE')) {
-        return false;
-      }
-      if (targetConstruction === 'COMBINATION' && !vType.includes('COMBINATION')) {
-        return false;
+      if (targetConstruction === 'DIN' || targetConstruction === 'LUG') {
+        const matchesThisCart = vType.includes(targetConstruction) || vType.includes('CARTRIDGE');
+        if (!matchesThisCart) {
+          if (Array.isArray(allVariants) && allVariants.length > 0) {
+            const hasDedicated = allVariants.some((entry) => {
+              const et = String(entry?.filterType || entry?.mountingType || '').toUpperCase().trim();
+              return et.includes(targetConstruction) || et.includes('DIN') || et.includes('LUG') || et.includes('CARTRIDGE');
+            });
+            if (hasDedicated) return false;
+          } else {
+            return false;
+          }
+        }
       }
     }
   }

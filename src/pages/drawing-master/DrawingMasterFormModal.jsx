@@ -58,12 +58,12 @@ const DrawingMasterFormModal = ({
   const resolveInitialType = () => {
     if (initialData?.drawingType) {
       const dt = initialData.drawingType.toUpperCase();
-      if (['FLANGE', 'BOX', 'CARTRIDGE', 'COMBINATION'].includes(dt)) return dt;
+      if (['FLANGE', 'BOX', 'DIN', 'LUG'].includes(dt)) return dt;
       return 'BOX';
     }
     if (initialData?.designCode) return 'FLANGE';
     const norm = (defaultDrawingType || 'BOX').toUpperCase();
-    return ['FLANGE', 'BOX', 'CARTRIDGE', 'COMBINATION'].includes(norm) ? norm : 'BOX';
+    return ['FLANGE', 'BOX', 'DIN', 'LUG'].includes(norm) ? norm : 'BOX';
   };
 
   const resolveInitialHoleConfig = () => {
@@ -198,7 +198,7 @@ const DrawingMasterFormModal = ({
         holesBranch: 'Normal',
         holeConfig: holeCfg,
         holes: holesVal,
-        constructionType: initialData.constructionType || (['FLANGE', 'BOX', 'CARTRIDGE', 'COMBINATION'].includes(dt) ? dt : 'BOX'),
+        constructionType: initialData.constructionType || (['FLANGE', 'BOX', 'DIN', 'LUG'].includes(dt) ? dt : 'BOX'),
         drawingCode: initialData.drawingCode || initialData.designCode || '',
         drawingName: initialData.drawingName || initialData.designName || '',
         filterGrades: initGrades,
@@ -460,7 +460,7 @@ const DrawingMasterFormModal = ({
       return false;
     }
 
-    if (['BOX', 'CARTRIDGE', 'COMBINATION'].includes(formData.drawingType) && (!formData.filterGrades || formData.filterGrades.length === 0)) {
+    if (['BOX', 'DIN', 'LUG'].includes(formData.drawingType) && (!formData.filterGrades || formData.filterGrades.length === 0)) {
       setError(`Please select at least one assigned Filter Grade for ${formData.drawingType} drawings.`);
       return false;
     }
@@ -683,7 +683,7 @@ const DrawingMasterFormModal = ({
               <span className="w-5 h-5 rounded-full bg-slate-800 text-white inline-flex items-center justify-center text-[10px]">2</span>
               Drawing Type *
             </label>
-            <span className="text-[10px] text-slate-500">Select Box, Flange, Cartridge, or Combination structure</span>
+            <span className="text-[10px] text-slate-500">Select Box, Flange, DIN, or LUG structure</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -729,46 +729,46 @@ const DrawingMasterFormModal = ({
               {formData.drawingType === 'FLANGE' && <CheckCircle size={16} className="text-purple-600 shrink-0" />}
             </button>
 
-            {/* Cartridge Type */}
+            {/* DIN Type */}
             <button
               type="button"
-              onClick={() => handleDrawingTypeChange('CARTRIDGE')}
-              className={`p-3 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${formData.drawingType === 'CARTRIDGE'
+              onClick={() => handleDrawingTypeChange('DIN')}
+              className={`p-3 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${formData.drawingType === 'DIN'
                   ? 'border-indigo-600 bg-indigo-50/80 text-indigo-950 ring-2 ring-indigo-500/30 shadow-xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                 }`}
             >
               <div className="flex items-center gap-2.5">
-                <div className={`p-2 rounded-lg ${formData.drawingType === 'CARTRIDGE' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                <div className={`p-2 rounded-lg ${formData.drawingType === 'DIN' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
                   <Disc size={16} />
                 </div>
                 <div>
-                  <div className="font-bold text-xs">Cartridge Type</div>
-                  <div className="text-[10px] text-slate-500">Pleated or cylindrical cartridge filter element</div>
+                  <div className="font-bold text-xs">DIN Type</div>
+                  <div className="text-[10px] text-slate-500">DIN cartridge end-cap drawing</div>
                 </div>
               </div>
-              {formData.drawingType === 'CARTRIDGE' && <CheckCircle size={16} className="text-indigo-600 shrink-0" />}
+              {formData.drawingType === 'DIN' && <CheckCircle size={16} className="text-indigo-600 shrink-0" />}
             </button>
 
-            {/* Combination Type */}
+            {/* LUG Type */}
             <button
               type="button"
-              onClick={() => handleDrawingTypeChange('COMBINATION')}
-              className={`p-3 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${formData.drawingType === 'COMBINATION'
+              onClick={() => handleDrawingTypeChange('LUG')}
+              className={`p-3 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${formData.drawingType === 'LUG'
                   ? 'border-amber-600 bg-amber-50/80 text-amber-950 ring-2 ring-amber-500/30 shadow-xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                 }`}
             >
               <div className="flex items-center gap-2.5">
-                <div className={`p-2 rounded-lg ${formData.drawingType === 'COMBINATION' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                  <Layers size={16} />
+                <div className={`p-2 rounded-lg ${formData.drawingType === 'LUG' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                  <Disc size={16} />
                 </div>
                 <div>
-                  <div className="font-bold text-xs">Combination Type</div>
-                  <div className="text-[10px] text-slate-500">Combined multi-stage filter construction</div>
+                  <div className="font-bold text-xs">LUG Type</div>
+                  <div className="text-[10px] text-slate-500">Lug cartridge twist-lock drawing</div>
                 </div>
               </div>
-              {formData.drawingType === 'COMBINATION' && <CheckCircle size={16} className="text-amber-600 shrink-0" />}
+              {formData.drawingType === 'LUG' && <CheckCircle size={16} className="text-amber-600 shrink-0" />}
             </button>
           </div>
         </div>
@@ -1136,10 +1136,10 @@ const DrawingMasterFormModal = ({
                 placeholder={
                   isFlange
                     ? (isFinePre ? "e.g. FLG-FINE-01" : "e.g. FLG-HEPA-01")
-                    : formData.drawingType === 'CARTRIDGE'
-                      ? (isFinePre ? "e.g. CRT-FINE-01" : "e.g. CRT-HEPA-01")
-                      : formData.drawingType === 'COMBINATION'
-                        ? (isFinePre ? "e.g. CMB-FINE-01" : "e.g. CMB-HEPA-01")
+                    : formData.drawingType === 'DIN'
+                      ? (isFinePre ? "e.g. DIN-FINE-01" : "e.g. DIN-HEPA-01")
+                      : formData.drawingType === 'LUG'
+                        ? (isFinePre ? "e.g. LUG-FINE-01" : "e.g. LUG-HEPA-01")
                         : (isFinePre ? "e.g. BOX-FINE-01" : "e.g. BOX-HEPA-01")
                 }
                 value={formData.drawingCode}
@@ -1159,10 +1159,10 @@ const DrawingMasterFormModal = ({
                 placeholder={
                   isFlange
                     ? `${isFinePre ? 'Fine' : 'HEPA'} Flange ${formData.holeConfig || ''} Drawing`
-                    : formData.drawingType === 'CARTRIDGE'
-                      ? `${isFinePre ? 'Fine' : 'HEPA'} Cartridge Filter Drawing`
-                      : formData.drawingType === 'COMBINATION'
-                        ? `${isFinePre ? 'Fine' : 'HEPA'} Combination Filter Drawing`
+                    : formData.drawingType === 'DIN'
+                      ? `${isFinePre ? 'Fine' : 'HEPA'} DIN Cartridge Drawing`
+                      : formData.drawingType === 'LUG'
+                        ? `${isFinePre ? 'Fine' : 'HEPA'} LUG Cartridge Drawing`
                         : `${isFinePre ? 'Fine' : 'HEPA'} Box Filter Drawing`
                 }
                 value={formData.drawingName}
@@ -1177,7 +1177,7 @@ const DrawingMasterFormModal = ({
           <div className="space-y-1.5" ref={dropdownRef}>
             <div className="flex items-center justify-between">
               <label className="form-label font-semibold text-slate-700 m-0">
-                {['BOX', 'CARTRIDGE', 'COMBINATION'].includes(formData.drawingType)
+                {['BOX', 'DIN', 'LUG'].includes(formData.drawingType)
                   ? `Assigned Filter Grades * (${formData.filterGrades.length} selected)`
                   : `Assigned Filter Grades (Optional - ${formData.filterGrades.length} selected, leave empty for Universal)`}
               </label>
