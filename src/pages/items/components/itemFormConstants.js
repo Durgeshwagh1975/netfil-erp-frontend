@@ -374,11 +374,89 @@ export const getConstructionOptionsForFilterType = (selectedFilterType = 'NORMAL
         ...base,
         description: id === 'BOX'
           ? 'Both filter stages use BOX construction'
-          : 'Larger stage uses FLANGE, smaller stage uses BOX based on dimensions',
+          : 'Higher grade uses FLANGE, lower grade uses BOX based on Grade & Micron',
       };
     }
     return base;
   }).filter(Boolean);
+};
+
+export const extractFilterGradeNumber = (gradeDocOrStr) => {
+  if (!gradeDocOrStr) return null;
+  const candidates = typeof gradeDocOrStr === 'string'
+    ? [gradeDocOrStr]
+    : [gradeDocOrStr.filterGrade, gradeDocOrStr.eurovent, gradeDocOrStr.iso];
+  for (const raw of candidates) {
+    const s = String(raw || '').trim();
+    if (!s) continue;
+    const m = s.match(/(\d+(?:\.\d+)?)/);
+    if (m) {
+      const num = Number(m[1]);
+      if (Number.isFinite(num)) return num;
+    }
+  }
+  return null;
+};
+
+export const extractMicronNumber = (val) => {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return Number.isFinite(val) && val > 0 ? val : null;
+  const s = String(val).trim();
+  if (!s) return null;
+  const micronMatch =
+    s.match(/(\d+(?:\.\d+)?)\s*(?:µm|um|micron)/i) ||
+    s.match(/@\s*(\d+(?:\.\d+)?)/) ||
+    s.match(/(\d+(?:\.\d+)?)/);
+  if (!micronMatch) return null;
+  const num = Number(micronMatch[1]);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
+const extractStageMicronNumber = (explicitMicron, gradeDoc, variantId = '') => {
+  const direct = extractMicronNumber(explicitMicron);
+  if (direct !== null) return direct;
+  const variants = Array.isArray(gradeDoc?.variants) ? gradeDoc.variants : [];
+  if (variantId && variants.length > 0) {
+    const matchedVar = variants.find((v) => String(v?._id || '') === String(variantId));
+    const fromVar = extractMicronNumber(matchedVar?.efficiency);
+    if (fromVar !== null) return fromVar;
+  }
+  const fromGradeDoc = extractMicronNumber(gradeDoc?.micronRating || gradeDoc?.efficiency);
+  if (fromGradeDoc !== null) return fromGradeDoc;
+  for (const v of variants) {
+    const fromVar = extractMicronNumber(v?.efficiency);
+    if (fromVar !== null) return fromVar;
+  }
+  return null;
+};
+
+export const determineCombinationStageConstructions = (parentConstruction, stage1 = {}, stage2 = {}) => {
+  const normalized = String(parentConstruction || '').trim().toUpperCase();
+  if (normalized !== 'FLANGE') {
+    return { stageConstructions: ['BOX', 'BOX'], primaryIndex: 0 };
+  }
+
+  const g1 = extractFilterGradeNumber(stage1.gradeDoc ?? stage1.filterGrade);
+  const g2 = extractFilterGradeNumber(stage2.gradeDoc ?? stage2.filterGrade);
+  if (g1 !== null && g2 !== null && g1 !== g2) {
+    const stage1IsFlange = g1 > g2;
+    return {
+      stageConstructions: stage1IsFlange ? ['FLANGE', 'BOX'] : ['BOX', 'FLANGE'],
+      primaryIndex: stage1IsFlange ? 0 : 1,
+    };
+  }
+
+  const m1 = extractStageMicronNumber(stage1.micron ?? stage1.micronRating, stage1.gradeDoc, stage1.variantId);
+  const m2 = extractStageMicronNumber(stage2.micron ?? stage2.micronRating, stage2.gradeDoc, stage2.variantId);
+  if (m1 !== null && m2 !== null && m1 !== m2) {
+    const stage1IsFlange = m1 < m2;
+    return {
+      stageConstructions: stage1IsFlange ? ['FLANGE', 'BOX'] : ['BOX', 'FLANGE'],
+      primaryIndex: stage1IsFlange ? 0 : 1,
+    };
+  }
+
+  return { stageConstructions: ['FLANGE', 'BOX'], primaryIndex: 0 };
 };
 
 export const isVariantCompatible = (v, { filterType, constructionType, temperatureRange, temperatureRating, allVariants } = {}) => {

@@ -82,6 +82,7 @@ import {
   ALLOWED_FILTER_CONSTRUCTIONS,
   CONSTRUCTION_BY_FILTER_TYPE,
   getConstructionOptionsForFilterType,
+  determineCombinationStageConstructions,
   TEMPERATURE_RANGE_OPTIONS,
   findMatchingTemperatureOption,
   getBondingOptionsForTemperature,
@@ -1031,7 +1032,8 @@ const ItemFormModal = ({
 
   // Two-stage Combination calculations:
   // - If COMBINATION + BOX -> both stages use BOX construction
-  // - If COMBINATION + FLANGE -> larger stage uses FLANGE (-60 mm), smaller stage uses BOX (Inner = Outer)
+  // - If COMBINATION + FLANGE -> higher Filter Grade (finer/smaller micron) uses FLANGE (-60 mm),
+  //   lower Filter Grade (larger micron) uses BOX (Inner = Outer)
   const combinationComputed = useMemo(() => {
     if (!isCombination) {
       return {
@@ -1047,25 +1049,14 @@ const ItemFormModal = ({
 
     const s0 = combinationStages[0] || createEmptyCombinationStage(1);
     const s1 = combinationStages[1] || createEmptyCombinationStage(2);
-    const l0 = Number(s0.filterLength);
-    const w0 = Number(s0.filterWidth);
-    const d0 = Number(s0.filterDepth);
-    const l1 = Number(s1.filterLength);
-    const w1 = Number(s1.filterWidth);
-    const d1 = Number(s1.filterDepth);
-    const validDims0 = Number.isFinite(l0) && l0 > 0 && Number.isFinite(w0) && w0 > 0 && Number.isFinite(d0) && d0 > 0;
-    const validDims1 = Number.isFinite(l1) && l1 > 0 && Number.isFinite(w1) && w1 > 0 && Number.isFinite(d1) && d1 > 0;
+    const fgDoc0 = s0.filterGrade ? filterGrades.find((f) => String(f._id) === String(s0.filterGrade)) || null : null;
+    const fgDoc1 = s1.filterGrade ? filterGrades.find((f) => String(f._id) === String(s1.filterGrade)) || null : null;
 
-    const area0 = validDims0 ? l0 * w0 : 0;
-    const area1 = validDims1 ? l1 * w1 : 0;
-    const vol0 = area0 * (validDims0 ? d0 : 0);
-    const vol1 = area1 * (validDims1 ? d1 : 0);
-    const stage0LargerOrEqual = !validDims1 || (validDims0 && (area0 > area1 || (area0 === area1 && vol0 >= vol1)));
-    const primaryIndex = stage0LargerOrEqual ? 0 : 1;
-
-    const stageConstructions = isFlange
-      ? (stage0LargerOrEqual ? ['FLANGE', 'BOX'] : ['BOX', 'FLANGE'])
-      : ['BOX', 'BOX'];
+    const { stageConstructions, primaryIndex } = determineCombinationStageConstructions(
+      isFlange ? 'FLANGE' : 'BOX',
+      { gradeDoc: fgDoc0, micron: s0.selectedMicron, variantId: s0.filterGradeVariant },
+      { gradeDoc: fgDoc1, micron: s1.selectedMicron, variantId: s1.filterGradeVariant }
+    );
 
     const computedStages = [s0, s1].map((st, idx) => {
       const stageConst = stageConstructions[idx];
@@ -1093,7 +1084,7 @@ const ItemFormModal = ({
         ? calculateOuterFilterCfm(rawW, rawL, fvVal, 'mm')
         : null;
 
-      const fgDoc = st.filterGrade ? filterGrades.find((f) => String(f._id) === String(st.filterGrade)) || null : null;
+      const fgDoc = idx === 0 ? fgDoc0 : fgDoc1;
       const varOpts = buildStageVariantOptions(st.filterGrade, stageConst);
       const matchedVarObj = varOpts.find((vo) => vo.key === st.filterGradeVariant)?.variant || null;
 
@@ -4412,7 +4403,7 @@ const ItemFormModal = ({
                   <div className="text-[11.5px] text-slate-600 bg-slate-50 border border-slate-200/80 px-3 py-2 rounded-lg">
                     {isFlange ? (
                       <>
-                        <strong>COMBINATION FLANGE Rule:</strong> Enter dimensions for both stages. The larger stage automatically uses <strong>FLANGE Construction</strong> (−60 mm flange allowance) and the smaller stage uses <strong>BOX Construction</strong> (Inner = Outer).
+                        <strong>COMBINATION FLANGE Rule:</strong> The stage with the higher Filter Grade (finer micron, e.g. EU-18 vs EU-05) automatically uses <strong>FLANGE Construction</strong> (−60 mm flange allowance), and the lower Filter Grade (larger micron) uses <strong>BOX Construction</strong> (Inner = Outer).
                       </>
                     ) : (
                       <>

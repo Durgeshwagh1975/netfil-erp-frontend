@@ -141,6 +141,40 @@ describe("Filter Catalog Filter Types & Construction Logic - Frontend", () => {
     assert.equal(itemFormConstants.isVariantCompatible(vBox, { constructionType: "DIN", temperatureRange: "20–70 °C", allVariants: [vBox, vFlange, vDin] }), false);
     assert.equal(itemFormConstants.isVariantCompatible(vBox, { constructionType: "LUG", temperatureRange: "20–70 °C", allVariants: [vBox, vFlange] }), true);
     assert.equal(itemFormConstants.isVariantCompatible(vLug, { constructionType: "LUG", temperatureRange: "20–70 °C", allVariants: [vBox, vLug] }), true);
+
+    // COMBINATION FLANGE construction uses Filter Grade & Micron (higher grade / finer micron = FLANGE, smaller grade = BOX)
+    assert.deepEqual(
+      itemFormConstants.determineCombinationStageConstructions(
+        "FLANGE",
+        { gradeDoc: { filterGrade: "EU/D-18 (EU-18)" }, micron: "0.6 µm" },
+        { gradeDoc: { filterGrade: "EU/F-05 (EU-05)" }, micron: "5 µm" }
+      ),
+      { stageConstructions: ["FLANGE", "BOX"], primaryIndex: 0 }
+    );
+    assert.deepEqual(
+      itemFormConstants.determineCombinationStageConstructions(
+        "FLANGE",
+        { gradeDoc: { filterGrade: "EU/F-05 (EU-05)" }, micron: "5 µm" },
+        { gradeDoc: { filterGrade: "EU/D-18 (EU-18)" }, micron: "0.6 µm" }
+      ),
+      { stageConstructions: ["BOX", "FLANGE"], primaryIndex: 1 }
+    );
+    assert.deepEqual(
+      itemFormConstants.determineCombinationStageConstructions(
+        "FLANGE",
+        { gradeDoc: { filterGrade: "Custom" }, micron: "5 µm" },
+        { gradeDoc: { filterGrade: "Custom" }, micron: "0.6 µm" }
+      ),
+      { stageConstructions: ["BOX", "FLANGE"], primaryIndex: 1 }
+    );
+    assert.deepEqual(
+      itemFormConstants.determineCombinationStageConstructions(
+        "BOX",
+        { gradeDoc: { filterGrade: "EU/D-18 (EU-18)" }, micron: "0.6 µm" },
+        { gradeDoc: { filterGrade: "EU/F-05 (EU-05)" }, micron: "5 µm" }
+      ),
+      { stageConstructions: ["BOX", "BOX"], primaryIndex: 0 }
+    );
   });
 
   test("DrawingSelector compatibility strictly filters drawings by BOX, FLANGE, DIN, and LUG", async () => {
@@ -334,7 +368,9 @@ describe("Filter Catalog Filter Types & Construction Logic - Frontend", () => {
 
     collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("FLANGE Construction"))[0].props.onClick();
     tree = render({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} });
-    assert.ok(textContent(tree).includes("NFF-0012"));
+    const comboFlangeText = textContent(tree);
+    assert.ok(comboFlangeText.includes("NFF-0012"));
+    assert.ok(comboFlangeText.includes("higher Filter Grade"));
 
     // Edit Mode: existing legacy filter (empty filterType) loads as NORMAL FILTER, COMBINATION loads both stages cleanly
     const legacyHooks = createHooks();
