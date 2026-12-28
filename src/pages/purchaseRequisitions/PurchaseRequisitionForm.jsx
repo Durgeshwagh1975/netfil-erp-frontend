@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  useGetEligiblePrEmployeesQuery,
   useGetPurchaseRequisitionByIdQuery,
   useCreatePurchaseRequisitionMutation,
   useUpdatePurchaseRequisitionMutation,
 } from '../../features/purchase/purchaseApi';
 import { useGetDepartmentsQuery } from '../../features/departments/departmentsApi';
-import { useGetEmployeesQuery } from '../../features/employees/employeesApi';
 import { useGetItemsQuery } from '../../features/products/productsApi';
 import { useGetUOMsQuery } from '../../features/masterData/masterDataApi';
 import { useAuth } from '../../context/AuthContext';
@@ -27,6 +27,67 @@ import {
   AlertCircle
 } from 'lucide-react';
 
+const PERMITTED_PR_ROLE_DESIGNATIONS = new Set([
+  'admin',
+  'super admin',
+  'superadmin',
+  'administrator',
+  'system admin',
+  'system administrator',
+  'consumption head',
+  'bom',
+  'bom head',
+  'bom manager',
+  'bom engineer',
+  'stores',
+  'store',
+  'store keeper',
+  'storekeeper',
+  'stores keeper',
+  'store manager',
+  'stores manager',
+  'store head',
+  'stores head',
+]);
+
+const PERMITTED_PR_DEPARTMENT_LABELS = new Set([
+  'admin',
+  'consumption head',
+  'bom',
+  'stores',
+  'store',
+]);
+
+const normalizePrRoleToken = (val = '') =>
+  String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+
+const isPermittedPrEmployee = (emp) => {
+  if (!emp || emp.status !== 'active') return false;
+  const tokens = [];
+  if (Array.isArray(emp.roles)) {
+    emp.roles.forEach((r) => {
+      const t = normalizePrRoleToken(typeof r === 'string' ? r : r?.roleName);
+      if (t) tokens.push(t);
+    });
+  }
+  const desig = normalizePrRoleToken(emp.designation);
+  if (desig) tokens.push(desig);
+  if (tokens.some((t) => PERMITTED_PR_ROLE_DESIGNATIONS.has(t))) return true;
+
+  if (emp.department && typeof emp.department === 'object') {
+    const deptTokens = [
+      normalizePrRoleToken(emp.department.departmentName),
+      normalizePrRoleToken(emp.department.departmentCode),
+    ].filter(Boolean);
+    if (deptTokens.some((t) => PERMITTED_PR_DEPARTMENT_LABELS.has(t))) return true;
+  }
+  return false;
+};
+
 const PurchaseRequisitionForm = () => {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -39,7 +100,7 @@ const PurchaseRequisitionForm = () => {
   const [success, setSuccess] = useState('');
 
   // Master Data Dropdowns via RTK Query
-  const { data: empRes } = useGetEmployeesQuery({ limit: 1000 });
+  const { data: empRes } = useGetEligiblePrEmployeesQuery();
   const { data: deptRes } = useGetDepartmentsQuery();
   const { data: itemRes } = useGetItemsQuery({
     productType: 'RAW_ITEM',
@@ -51,7 +112,7 @@ const PurchaseRequisitionForm = () => {
 
   const employees = useMemo(() => {
     const raw = empRes?.employees || [];
-    return Array.isArray(raw) ? raw.filter((e) => e.status === 'active') : [];
+    return Array.isArray(raw) ? raw.filter(isPermittedPrEmployee) : [];
   }, [empRes]);
 
   const departments = useMemo(() => {
@@ -77,6 +138,21 @@ const PurchaseRequisitionForm = () => {
     isLoading: initialLoading,
     error: loadError,
   } = useGetPurchaseRequisitionByIdQuery(id, { skip: !isEditMode });
+
+  const selectableEmployees = useMemo(() => {
+    if (!isEditMode || !existingPrRes?.purchaseRequisition?.requestingEmployee) {
+      return employees;
+    }
+    const existingEmp = existingPrRes.purchaseRequisition.requestingEmployee;
+    const existingEmpId = typeof existingEmp === 'object' ? existingEmp._id : existingEmp;
+    if (!existingEmpId || employees.some((e) => String(e._id) === String(existingEmpId))) {
+      return employees;
+    }
+    if (typeof existingEmp === 'object' && existingEmp._id) {
+      return [existingEmp, ...employees];
+    }
+    return employees;
+  }, [employees, isEditMode, existingPrRes]);
 
   const [createPurchaseRequisitionMutation, { isLoading: isCreating }] = useCreatePurchaseRequisitionMutation();
   const [updatePurchaseRequisitionMutation, { isLoading: isUpdating }] = useUpdatePurchaseRequisitionMutation();
@@ -153,7 +229,7 @@ const PurchaseRequisitionForm = () => {
   const handleEmployeeChange = (empId) => {
     setRequestingEmployee(empId);
     if (empId) {
-      const selectedEmp = employees.find((e) => e._id === empId);
+      const selectedEmp = selectableEmployees.find((e) => e._id === empId);
       if (selectedEmp && selectedEmp.department) {
         const deptId = typeof selectedEmp.department === 'object' ? selectedEmp.department._id : selectedEmp.department;
         setDepartment(deptId);
@@ -251,6 +327,13 @@ const PurchaseRequisitionForm = () => {
     // Frontend Validations
     if (!requestingEmployee) {
       setError('Requesting Employee is required.');
+      return;
+    }
+    const existingRequesterId = existingPrRes?.purchaseRequisition?.requestingEmployee?._id ||
+      existingPrRes?.purchaseRequisition?.requestingEmployee || '';
+    const isKeepingLegacyRequester = isEditMode && String(requestingEmployee) === String(existingRequesterId);
+    if (!isKeepingLegacyRequester && !employees.some((emp) => String(emp._id) === String(requestingEmployee))) {
+      setError('Selected requesting employee is not permitted. Only Admin, Consumption Head, BOM, or Stores employees are allowed.');
       return;
     }
     if (!department) {
@@ -385,7 +468,7 @@ const PurchaseRequisitionForm = () => {
                 required
               >
                 <option value="">-- Select Employee --</option>
-                {employees.map((emp) => (
+                {selectableEmployees.map((emp) => (
                   <option key={emp._id} value={emp._id}>
                     {emp.fullName || emp.employeeCode} {emp.designation ? `(${emp.designation})` : ''}
                   </option>

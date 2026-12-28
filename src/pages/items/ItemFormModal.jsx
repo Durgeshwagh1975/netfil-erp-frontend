@@ -335,7 +335,7 @@ const ItemFormModal = ({
         } else {
           setFormData((prev) => ({ ...prev, itemCode: 'AUTO' }));
         }
-      } else {
+      } else if (formData.productType !== 'RAW_ITEM') {
         const previewCode = rawMaterialOnly ? rawFormDataRes?.nextItemCode : nextCodeRes?.nextItemCode;
         setFormData((prev) => ({ ...prev, itemCode: previewCode || 'AUTO' }));
       }
@@ -416,6 +416,15 @@ const ItemFormModal = ({
     return selectedCat?.categoryCode || item?.itemCategory?.categoryCode || '';
   }, [itemCategories, formData.itemCategory, item]);
 
+  const rawAutoPreviewCode = useMemo(() => {
+    const rawNextCode = rawMaterialOnly
+      ? rawFormDataRes?.nextItemCode
+      : nextCodeRes?.nextItemCode;
+    return rawNextCode
+      ? formatItemCodeWithCategory(rawNextCode, selectedCategoryCode)
+      : '';
+  }, [rawMaterialOnly, rawFormDataRes?.nextItemCode, nextCodeRes?.nextItemCode, selectedCategoryCode]);
+
   const displayItemCode = useMemo(() => {
     if (createdItemCode) return formatItemCodeWithCategory(createdItemCode, selectedCategoryCode);
     if (isEditMode) return formatItemCodeWithCategory(formData.itemCode, selectedCategoryCode) || '—';
@@ -430,13 +439,15 @@ const ItemFormModal = ({
       }
       return nextCodeRes?.nextItemCode || cfg?.defaultPreviewCode || 'AUTO';
     }
-    const rawNextCode = rawMaterialOnly
-      ? rawFormDataRes?.nextItemCode
-      : nextCodeRes?.nextItemCode;
-    return rawNextCode
-      ? formatItemCodeWithCategory(rawNextCode, selectedCategoryCode)
-      : 'AUTO GENERATED';
-  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isFetchingNextCode, selectedCategoryCode]);
+    if (formData.productType === 'RAW_ITEM') {
+      const manualCode = String(formData.itemCode || '').trim().toUpperCase();
+      if (manualCode && manualCode !== 'AUTO') {
+        return manualCode;
+      }
+      return rawAutoPreviewCode || 'AUTO GENERATED';
+    }
+    return rawAutoPreviewCode || 'AUTO GENERATED';
+  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode, selectedCategoryCode, rawAutoPreviewCode]);
 
   const uoms = useMemo(() => {
     const raw = rawMaterialOnly ? (rawFormDataRes?.uoms || []) : (uomsRes?.uoms || []);
@@ -783,7 +794,7 @@ const ItemFormModal = ({
         setFaceVelocityLookupAttempted(false);
         setFaceVelocityAmbiguityError('');
         setFormData({
-          itemCode: 'AUTO',
+          itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO',
           itemName: initialItemName || '',
           itemGroup: '',
           itemCategory: '',
@@ -1623,6 +1634,7 @@ const ItemFormModal = ({
 
     setFormData((prev) => ({
       ...prev,
+      ...(prev.productType !== pType ? { itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO' } : {}),
       productType: pType,
       itemType: nextItemType,
       itemGroup: targetGroupId || prev.itemGroup,
@@ -2431,6 +2443,9 @@ const ItemFormModal = ({
       return 'Inventory UOM is required.';
     }
     if (formData.productType === 'RAW_ITEM') {
+      if (isEditMode && !String(formData.itemCode || '').trim()) {
+        return 'Part Code is required.';
+      }
       const mustHavePCat = !isEditMode || Boolean(item?.pCatUrl);
       const hasPCatSelection = Boolean(pendingPCatFile) || Boolean(String(formData.pCatUrl || '').trim());
       if (mustHavePCat && !hasPCatSelection) {
@@ -2775,8 +2790,20 @@ const ItemFormModal = ({
           }))
         : [];
 
+      const trimmedManualRawCode = formData.productType === 'RAW_ITEM'
+        ? String(formData.itemCode || '').trim().toUpperCase()
+        : '';
+      const resolvedSubmitItemCode = isEditMode
+        ? String(formData.itemCode || '').trim()
+        : formData.productType === 'RAW_ITEM'
+          ? (trimmedManualRawCode && trimmedManualRawCode !== 'AUTO' ? trimmedManualRawCode : 'AUTO')
+          : (formData.itemCode === 'AUTO' || !formData.itemCode ? 'AUTO' : formData.itemCode);
+
       const submitPayload = {
-        itemCode: isEditMode ? formData.itemCode : (formData.itemCode === 'AUTO' || !formData.itemCode ? 'AUTO' : formData.itemCode),
+        itemCode: resolvedSubmitItemCode,
+        ...(!isEditMode && formData.productType === 'RAW_ITEM' && trimmedManualRawCode && trimmedManualRawCode !== 'AUTO'
+          ? { isManualItemCode: true }
+          : {}),
         itemName: formData.itemName.trim(),
         productType: formData.productType,
         itemCategory: formData.itemCategory,
@@ -3383,6 +3410,33 @@ const ItemFormModal = ({
                   autoFocus
                 />
               </FormField>
+
+              {/* Part Code (Optional on Create, Editable on Edit for Raw Material) */}
+              {formData.productType === 'RAW_ITEM' && (
+                <FormField
+                  label="Part Code"
+                  required={isEditMode}
+                  fullWidth
+                  helperText={
+                    isEditMode
+                      ? 'Unique Part Code / Item Code linked to this Raw Material.'
+                      : `Optional. Enter a manual Part Code or leave empty to auto-generate${rawAutoPreviewCode ? ` (${rawAutoPreviewCode})` : ''}.`
+                  }
+                >
+                  <Input
+                    name="itemCode"
+                    aria-label="Part Code"
+                    placeholder={
+                      isEditMode
+                        ? 'e.g. RM-SS304-2MM'
+                        : `Leave empty to auto-generate${rawAutoPreviewCode ? ` (e.g. ${rawAutoPreviewCode})` : ''}`
+                    }
+                    value={formData.itemCode === 'AUTO' ? '' : formData.itemCode}
+                    onChange={handleChange}
+                    disabled={submitting}
+                  />
+                </FormField>
+              )}
 
               {/* 2-Column: Item Category, Inventory UOM */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
