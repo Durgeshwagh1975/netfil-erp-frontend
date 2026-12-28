@@ -122,7 +122,7 @@ const PurchaseRequisitionDetail = () => {
       {/* PAGE HEADER */}
       <PageHeader
         title={`Purchase Requisition: ${pr.prNumber}`}
-        subtitle={`Created on ${new Date(pr.prDate).toLocaleDateString('en-GB')} by ${pr.createdBy?.fullName || pr.createdBy?.username || 'System'}`}
+        subtitle={`Created on ${new Date(pr.prDate).toLocaleDateString('en-GB')} by ${pr.createdBy?.employee?.employeeCode || pr.createdBy?.employeeCode || 'System'}`}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -448,7 +448,7 @@ const PurchaseRequisitionDetail = () => {
                   <div className="flex items-center gap-2">
                     <StatusBadge status={hist.status} />
                     <span className="text-slate-600">
-                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.fullName || hist.performedBy?.username || 'User'}</strong>
+                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.employee?.employeeCode || hist.performedBy?.employeeCode || '—'}</strong>
                     </span>
                   </div>
                   {hist.remarks && (

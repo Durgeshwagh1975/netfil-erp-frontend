@@ -227,6 +227,7 @@ const ItemFormModal = ({
     leadTimeDays: 0,
     defaultBin: '',
     description: '',
+    ratePerUnit: '',
     itemType: PRODUCT_TYPE_TO_ITEM_TYPE[initialProductType] || 'raw_material',
     productType: initialProductType || '',
     filterGrade: '',
@@ -721,6 +722,10 @@ const ItemFormModal = ({
           leadTimeDays: item.leadTimeDays || 0,
           defaultBin: item.defaultBin?._id || item.defaultBin || '',
           description: item.description || '',
+          ratePerUnit:
+            item.ratePerUnit !== null && item.ratePerUnit !== undefined
+              ? item.ratePerUnit
+              : '',
           itemType: item.itemType || PRODUCT_TYPE_TO_ITEM_TYPE[item.productType] || 'raw_material',
           productType: item.productType || (item.filterGrade ? 'FILTER' : 'RAW_ITEM'),
           filterGrade: item.filterGrade?._id || item.filterGrade || '',
@@ -811,6 +816,7 @@ const ItemFormModal = ({
           leadTimeDays: 0,
           defaultBin: '',
           description: '',
+          ratePerUnit: '',
           itemType: PRODUCT_TYPE_TO_ITEM_TYPE[pType] || (rawMaterialOnly ? 'raw_material' : 'finished_goods'),
           productType: pType,
           filterGrade: '',
@@ -2564,6 +2570,18 @@ const ItemFormModal = ({
     }
 
     if (
+      formData.productType === 'FILTER' &&
+      formData.ratePerUnit !== '' &&
+      formData.ratePerUnit !== null &&
+      formData.ratePerUnit !== undefined
+    ) {
+      const parsedFilterRate = Number(formData.ratePerUnit);
+      if (!Number.isFinite(parsedFilterRate) || parsedFilterRate <= 0) {
+        return 'Rate / Unit (₹) must be a valid number greater than 0.';
+      }
+    }
+
+    if (
       formData.productType === 'RAW_ITEM' &&
       formData.submittedPurchasePrice !== '' &&
       formData.submittedPurchasePrice !== null &&
@@ -2822,6 +2840,16 @@ const ItemFormModal = ({
         maxInventory: Number(formData.maxInventory) || 0,
         leadTimeDays: Number(formData.leadTimeDays) || 0,
         description: formData.description?.trim() || '',
+        ...(formData.productType === 'FILTER'
+          ? {
+              ratePerUnit:
+                formData.ratePerUnit !== '' &&
+                formData.ratePerUnit !== null &&
+                formData.ratePerUnit !== undefined
+                  ? Number(formData.ratePerUnit)
+                  : null,
+            }
+          : {}),
         status: formData.status || 'active',
         // Filter specific fields
         filterType: formData.productType === 'FILTER' ? selectedFilterType : '',
@@ -3587,6 +3615,27 @@ const ItemFormModal = ({
                   />
                 </FormField>
               </div>
+
+              {isFilter && (
+                <div className="pt-2 border-t border-slate-100">
+                  <FormField
+                    label="Rate / Unit (₹)"
+                    fullWidth
+                    helperText="Catalog selling rate per unit for this Filter (used automatically in Quotations)."
+                  >
+                    <Input
+                      name="ratePerUnit"
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="e.g. 2500.00"
+                      value={formData.ratePerUnit}
+                      onChange={handleChange}
+                      disabled={submitting}
+                    />
+                  </FormField>
+                </div>
+              )}
 
               {formData.productType === 'RAW_ITEM' && (
                 <>
@@ -5132,6 +5181,18 @@ const ItemFormModal = ({
                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                         <span className="text-[10px] text-slate-500 uppercase block font-semibold">Construction</span>
                         <strong className="text-xs text-purple-700 font-bold">{filterType || 'BOX'}</strong>
+                      </div>
+
+                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                        <span className="text-[10px] text-slate-500 uppercase block font-semibold">Rate / Unit (₹)</span>
+                        <strong className="text-xs font-mono font-bold text-emerald-700">
+                          {formData.ratePerUnit !== '' &&
+                          formData.ratePerUnit !== null &&
+                          formData.ratePerUnit !== undefined &&
+                          Number(formData.ratePerUnit) > 0
+                            ? `₹${Number(formData.ratePerUnit).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : 'Not Assigned'}
+                        </strong>
                       </div>
 
                       {!isCombination && (

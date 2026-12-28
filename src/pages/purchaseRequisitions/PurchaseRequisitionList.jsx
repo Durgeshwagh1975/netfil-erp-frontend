@@ -239,7 +239,7 @@ const PurchaseRequisitionList = () => {
         header: 'Created By',
         render: (_, row) => (
           <span className="text-slate-600">
-            {row.createdBy?.fullName || row.createdBy?.username || '—'}
+            {row.createdBy?.employee?.employeeCode || row.createdBy?.employeeCode || '—'}
           </span>
         )
       },
