@@ -242,7 +242,7 @@ describe("Phase 2 Enhancements - Frontend", () => {
     assert.match(textContent(detailTree), /₹\s*2,500\.00/);
   });
 
-  test("5 & 6. Quotation Filter Rate Lock + 30% Discount Limit (Create & Amendment)", async () => {
+  test("5 & 6. Quotation Filter Rate Lock + 15% Discount Limit (Create & Amendment)", async () => {
     const hooks = createHooks();
     const icons = new Proxy({}, { get: (_t, p) => (props) => hooks.React.createElement("svg", { "data-icon": p, ...props }) });
     const currencyMod = await compileJsxModule("src/utils/quotationCurrency.js", () => ({}));
@@ -302,7 +302,7 @@ describe("Phase 2 Enhancements - Frontend", () => {
       return () => null;
     });
 
-    assert.equal(qFormMod.MAX_DISCOUNT_PERCENT, 30);
+    assert.equal(qFormMod.MAX_DISCOUNT_PERCENT, 15);
     assert.deepEqual(JSON.parse(JSON.stringify(qFormMod.resolveFilterCatalogRate(PRICED_FILTER))), { hasAssignedRate: true, rate: 3400 });
     assert.deepEqual(JSON.parse(JSON.stringify(qFormMod.resolveFilterCatalogRate(UNPRICED_FILTER))), { hasAssignedRate: false, rate: null });
 
@@ -342,15 +342,15 @@ describe("Phase 2 Enhancements - Frontend", () => {
     assert.equal(unpricedInput.props.value, "");
     assert.match(textContent(tree), /No Rate \/ Unit assigned in Filter Master/);
 
-    // Discount (%) > 30 shows validation error and blocks submit
-    const discountInput = collectNodes(tree, (n) => n.type === "input" && n.props?.type === "number" && Number(n.props?.max) === 30)[0];
-    assert.ok(discountInput, "Discount input must have max=30");
+    // Discount (%) > 15 shows validation error and blocks submit
+    const discountInput = collectNodes(tree, (n) => n.type === "input" && n.props?.type === "number" && Number(n.props?.max) === 15)[0];
+    assert.ok(discountInput, "Discount input must have max=15");
     assert.equal(typeof discountInput.props.onWheel, "function");
-    discountInput.props.onChange({ target: { value: "35" } });
+    discountInput.props.onChange({ target: { value: "20" } });
     tree = renderQuote();
-    assert.match(textContent(tree), /Discount cannot exceed\s+30\s*%/);
+    assert.match(textContent(tree), /Discount cannot exceed\s+15\s*%/);
 
-    // Amendment Modal also enforces max 30% discount
+    // Amendment Modal also enforces max 15% discount
     const amendHooks = createHooks();
     const amendMod = await compileJsxModule("src/pages/quotations/QuotationAmendmentModal.jsx", (id) => {
       if (id === "react") return { ...amendHooks.React, default: amendHooks.React };
@@ -371,11 +371,11 @@ describe("Phase 2 Enhancements - Frontend", () => {
     };
     let amendTree = renderAmend();
     amendTree = renderAmend();
-    const amendDisc = collectNodes(amendTree, (n) => n.type === "input" && Number(n.props?.max) === 30)[0];
+    const amendDisc = collectNodes(amendTree, (n) => n.type === "input" && Number(n.props?.max) === 15)[0];
     assert.ok(amendDisc);
-    amendDisc.props.onChange({ target: { value: "45" } });
+    amendDisc.props.onChange({ target: { value: "20" } });
     amendTree = renderAmend();
-    assert.match(textContent(amendTree), /Discount cannot exceed\s+30\s*%/);
+    assert.match(textContent(amendTree), /Discount cannot exceed\s+15\s*%/);
   });
 
   test("7. Employee Code Standardization: audit metadata displays linked Employee Code (EMP004) instead of username (rohit@123)", async () => {

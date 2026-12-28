@@ -261,7 +261,7 @@ describe("Phase 1 Enhancements - Frontend", () => {
     assert.equal(autoH.rawCreated[0].isManualItemCode, undefined);
   });
 
-  test("2. PR Form restricts Requesting Employee dropdown to Admin, Consumption Head, BOM, Stores", async () => {
+  test("2. PR Form replaces Requesting Employee with Requested By (Admin, Consumption Head, BOM, Stores)", async () => {
     const src = fs.readFileSync(path.join(FRONTEND_ROOT, "src/pages/purchaseRequisitions/PurchaseRequisitionForm.jsx"), "utf8");
     const compiled = await transform(src, {
       loader: "jsx",
@@ -274,36 +274,25 @@ describe("Phase 1 Enhancements - Frontend", () => {
     const hooks = createHooks();
     const icons = new Proxy({}, { get: (_t, p) => (props) => hooks.React.createElement("svg", { "data-icon": p, ...props }) });
     const mod = { exports: {} };
+    const createdPayloads = [];
 
     vm.runInNewContext(compiled.code, {
       module: mod,
       exports: mod.exports,
+      setTimeout,
       require: (id) => {
         if (id === "react") return { ...hooks.React, default: hooks.React };
         if (id === "react-router-dom") return { useNavigate: () => () => {}, useParams: () => ({}) };
         if (id === "../../features/purchase/purchaseApi") {
           return {
-            useGetEligiblePrEmployeesQuery: () => ({
-              data: {
-                employees: [
-                  { _id: "e1", employeeCode: "EMP001", fullName: "System Admin", designation: "Administrator", status: "active", roles: ["Super Admin"] },
-                  { _id: "e2", employeeCode: "EMP002", fullName: "Kiran", designation: "Consumption Head", status: "active" },
-                  { _id: "e3", employeeCode: "EMP003", fullName: "Neha", designation: "BOM", status: "active" },
-                  { _id: "e4", employeeCode: "EMP004", fullName: "Mahesh", designation: "Stores", status: "active" },
-                  // Even if API returned unpermitted roles, client defense-in-depth must exclude them:
-                  { _id: "e5", employeeCode: "EMP005", fullName: "Disha", designation: "Purchase", status: "active" },
-                  { _id: "e6", employeeCode: "EMP006", fullName: "ROHIT", designation: "Accountant", status: "active" },
-                ],
-              },
-            }),
             useGetPurchaseRequisitionByIdQuery: () => ({ data: null, isLoading: false }),
-            useCreatePurchaseRequisitionMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
+            useCreatePurchaseRequisitionMutation: () => [(p) => ({ unwrap: async () => { createdPayloads.push(p); return { purchaseRequisition: { _id: "pr1" } }; } }), { isLoading: false }],
             useUpdatePurchaseRequisitionMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
           };
         }
-        if (id === "../../features/departments/departmentsApi") return { useGetDepartmentsQuery: () => ({ data: { departments: [] } }) };
-        if (id === "../../features/products/productsApi") return { useGetItemsQuery: () => ({ data: { items: [] } }) };
-        if (id === "../../features/masterData/masterDataApi") return { useGetUOMsQuery: () => ({ data: { uoms: [] } }) };
+        if (id === "../../features/departments/departmentsApi") return { useGetDepartmentsQuery: () => ({ data: { departments: [{ _id: "d1", departmentName: "Purchase", departmentCode: "PUR", status: "active" }] } }) };
+        if (id === "../../features/products/productsApi") return { useGetItemsQuery: () => ({ data: { items: [{ _id: "i1", itemCode: "RM-1", itemName: "Steel", productType: "RAW_ITEM", status: "active" }] } }) };
+        if (id === "../../features/masterData/masterDataApi") return { useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "u1", uomCode: "KG", status: "active" }] } }) };
         if (id === "../../context/AuthContext") return { useAuth: () => ({ user: {} }) };
         if (id === "../../components/ui/PageHeader") return ({ title }) => hooks.React.createElement("div", {}, title);
         if (id === "../../components/ui/Button") return ({ children, ...p }) => hooks.React.createElement("button", p, children);
@@ -321,16 +310,102 @@ describe("Phase 1 Enhancements - Frontend", () => {
       },
     });
 
+    assert.deepEqual(JSON.parse(JSON.stringify(mod.exports.PR_REQUESTED_BY_OPTIONS)), [
+      "Admin",
+      "Consumption Head",
+      "BOM",
+      "Stores",
+    ]);
+
     hooks.reset();
-    const tree = mod.exports.default({});
-    const empField = collectNodes(tree, (n) => n.props?.["data-field"] === "Requesting Employee")[0];
-    const empText = textContent(empField);
-    assert.ok(empText.includes("System Admin"));
-    assert.ok(empText.includes("Kiran"));
-    assert.ok(empText.includes("Neha"));
-    assert.ok(empText.includes("Mahesh"));
-    assert.equal(empText.includes("Disha"), false);
-    assert.equal(empText.includes("ROHIT"), false);
+    let tree = mod.exports.default({});
+    assert.equal(collectNodes(tree, (n) => n.props?.["data-field"] === "Requesting Employee").length, 0);
+    const reqByField = collectNodes(tree, (n) => n.props?.["data-field"] === "Requested By")[0];
+    assert.ok(reqByField, "Requested By field must exist");
+    const optionValues = collectNodes(reqByField, (n) => n.type === "option" && n.props?.value).map((n) => n.props.value);
+    assert.deepEqual(optionValues, ["Admin", "Consumption Head", "BOM", "Stores"]);
+
+    // Submit Create PR with Requested By = "BOM"
+    collectNodes(reqByField, (n) => n.type === "select")[0].props.onChange({ target: { value: "BOM" } });
+    const deptSelect = collectNodes(tree, (n) => n.props?.["data-field"] === "Department")[0];
+    collectNodes(deptSelect, (n) => n.type === "select")[0].props.onChange({ target: { value: "d1" } });
+    const itemSelect = collectNodes(tree, (n) => n.type === "select" && collectNodes(n, (o) => o.props?.value === "i1").length > 0)[0];
+    itemSelect.props.onChange({ target: { value: "i1" } });
+    hooks.reset();
+    tree = mod.exports.default({});
+    const uomSelect = collectNodes(tree, (n) => n.type === "select" && collectNodes(n, (o) => o.props?.value === "u1").length > 0)[0];
+    uomSelect.props.onChange({ target: { value: "u1" } });
+
+    hooks.reset();
+    tree = mod.exports.default({});
+    const formEl = collectNodes(tree, (n) => n.type === "form")[0];
+    await formEl.props.onSubmit({ preventDefault: () => {} });
+    assert.equal(createdPayloads.length, 1);
+    assert.equal(createdPayloads[0].requestedBy, "BOM");
+    assert.equal(createdPayloads[0].requestingEmployee, undefined);
+
+    // Detail View displays requestedBy and stays compatible with legacy requestingEmployee
+    const detailSrc = fs.readFileSync(path.join(FRONTEND_ROOT, "src/pages/purchaseRequisitions/PurchaseRequisitionDetail.jsx"), "utf8");
+    const compiledDetail = await transform(detailSrc, {
+      loader: "jsx",
+      format: "cjs",
+      jsx: "transform",
+      jsxFactory: "React.createElement",
+      jsxFragment: "React.Fragment",
+    });
+    const dHooks = createHooks();
+    const dIcons = new Proxy({}, { get: (_t, p) => (props) => dHooks.React.createElement("svg", { "data-icon": p, ...props }) });
+    const detailMod = { exports: {} };
+    let currentPr = {
+      _id: "pr1",
+      prNumber: "PR-000001",
+      status: "DRAFT",
+      requestedBy: "Stores",
+      department: { departmentName: "Purchase" },
+      items: [],
+      statusHistory: [],
+    };
+    vm.runInNewContext(compiledDetail.code, {
+      module: detailMod,
+      exports: detailMod.exports,
+      setTimeout,
+      require: (id) => {
+        if (id === "react") return { ...dHooks.React, default: dHooks.React };
+        if (id === "react-router-dom") return { useNavigate: () => () => {}, useParams: () => ({ id: "pr1" }) };
+        if (id === "../../features/purchase/purchaseApi") {
+          return {
+            useGetPurchaseRequisitionByIdQuery: () => ({ data: { purchaseRequisition: currentPr }, isLoading: false, refetch: () => {} }),
+            useUpdatePurchaseRequisitionStatusMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
+          };
+        }
+        if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
+        if (id === "../../components/ui/PageHeader") return ({ title }) => dHooks.React.createElement("div", {}, title);
+        if (id === "../../components/ui/Button") return ({ children, ...p }) => dHooks.React.createElement("button", p, children);
+        if (id === "../../components/ui/StatusBadge") return ({ status }) => dHooks.React.createElement("span", {}, status);
+        if (id === "../../components/ui/Alert") return ({ message }) => dHooks.React.createElement("div", {}, message);
+        if (id === "../../components/ui/Modal") return ({ children }) => dHooks.React.createElement("div", {}, children);
+        if (id === "../../components/ui/FormField") return { Textarea: (p) => dHooks.React.createElement("textarea", p) };
+        if (id === "lucide-react") return dIcons;
+        throw new Error(`Unexpected PR detail import: ${id}`);
+      },
+    });
+    dHooks.reset();
+    const detailTree = detailMod.exports.default({});
+    assert.ok(textContent(detailTree).includes("Requested By & Department"));
+    assert.ok(textContent(detailTree).includes("Stores"));
+
+    currentPr = {
+      _id: "pr2",
+      prNumber: "PR-000002",
+      status: "APPROVED",
+      requestingEmployee: { fullName: "Legacy Employee" },
+      department: { departmentName: "Purchase" },
+      items: [],
+      statusHistory: [],
+    };
+    dHooks.reset();
+    const legacyDetailTree = detailMod.exports.default({});
+    assert.ok(textContent(legacyDetailTree).includes("Legacy Employee"));
   });
 
   test("3. ItemCategoryFormModal manages Category Specifications in Create/Edit and ItemCategoryDetailModal is strictly read-only", async () => {

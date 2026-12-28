@@ -112,7 +112,7 @@ const normalizeItemProductType = (itemObj) => {
   return itemObj.filterGrade ? 'FILTER' : 'RAW_ITEM';
 };
 
-export const MAX_DISCOUNT_PERCENT = 30;
+export const MAX_DISCOUNT_PERCENT = 15;
 
 export const resolveFilterCatalogRate = (itemDoc) => {
   if (!itemDoc || typeof itemDoc !== 'object') {

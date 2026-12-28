@@ -287,13 +287,13 @@ const PurchaseRequisitionDetail = () => {
       {/* SUMMARY GRID */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         
-        {/* Requester & Dept */}
+        {/* Requested By & Dept */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-2">
           <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <User size={14} className="text-blue-600" /> Requester & Department
+            <User size={14} className="text-blue-600" /> Requested By & Department
           </div>
           <div className="font-semibold text-sm text-slate-900">
-            {pr.requestingEmployee?.fullName || pr.requestingEmployee?.employeeCode || '—'}
+            {pr.requestedBy || pr.requestingEmployee?.fullName || pr.requestingEmployee?.employeeCode || '—'}
           </div>
           <div className="text-xs text-slate-500">
             Dept: <span className="font-medium text-slate-800">{pr.department?.departmentName || '—'}</span>

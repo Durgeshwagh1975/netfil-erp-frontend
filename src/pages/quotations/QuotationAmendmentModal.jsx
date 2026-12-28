@@ -16,6 +16,8 @@ import {
   isGstApplicableForQuotation,
 } from '../../utils/quotationCurrency';
 
+const MAX_AMENDMENT_DISCOUNT_PERCENT = 15;
+
 const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
   const [activeTab, setActiveTab] = useState('create');
   const [error, setError] = useState('');
@@ -67,8 +69,8 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
 
   const subtotal = quotation?.subtotal || quotation?.subTotal || 0;
   const rawDiscountNum = discountRate === '' || discountRate === null || discountRate === undefined ? 0 : Number(discountRate);
-  const isDiscountInvalid = !Number.isFinite(rawDiscountNum) || rawDiscountNum < 0 || rawDiscountNum > 30;
-  const numDiscountRate = Math.min(30, Math.max(0, Number.isFinite(rawDiscountNum) ? rawDiscountNum : 0));
+  const isDiscountInvalid = !Number.isFinite(rawDiscountNum) || rawDiscountNum < 0 || rawDiscountNum > MAX_AMENDMENT_DISCOUNT_PERCENT;
+  const numDiscountRate = Math.min(MAX_AMENDMENT_DISCOUNT_PERCENT, Math.max(0, Number.isFinite(rawDiscountNum) ? rawDiscountNum : 0));
   const calculatedDiscountAmount = subtotal > 0 && numDiscountRate > 0 ? (subtotal * numDiscountRate) / 100 : 0;
 
   const {
@@ -120,8 +122,8 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
       setError('Discount percentage cannot be negative');
       return;
     }
-    if (rawDiscountNum > 30) {
-      setError('Discount percentage cannot exceed 30%');
+    if (rawDiscountNum > MAX_AMENDMENT_DISCOUNT_PERCENT) {
+      setError(`Discount percentage cannot exceed ${MAX_AMENDMENT_DISCOUNT_PERCENT}%`);
       return;
     }
 
@@ -243,7 +245,7 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
                 <Input
                   type="number"
                   min="0"
-                  max="30"
+                  max={MAX_AMENDMENT_DISCOUNT_PERCENT}
                   step="any"
                   placeholder="0.00"
                   value={discountRate === 0 || discountRate === '0' ? '' : discountRate}
@@ -254,7 +256,9 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
                 />
                 {isDiscountInvalid ? (
                   <div style={{ fontSize: '11px', color: '#dc2626', marginTop: '3px', fontWeight: 600 }}>
-                    Discount cannot exceed 30%.
+                    {rawDiscountNum < 0
+                      ? 'Discount percentage cannot be negative.'
+                      : `Discount cannot exceed ${MAX_AMENDMENT_DISCOUNT_PERCENT}%.`}
                   </div>
                 ) : numDiscountRate > 0 && subtotal > 0 ? (
                   <div style={{ fontSize: '11px', color: 'var(--amber-700, #b45309)', marginTop: '3px', fontWeight: 500 }}>
