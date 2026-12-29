@@ -369,6 +369,8 @@ const MainLayout = () => {
       '/goods-receipts': [{ label: 'Purchase & Procurement' }, { label: 'Goods Receipts (GRN)' }],
       '/quality-inspections': [{ label: 'Purchase & Procurement' }, { label: 'Quality Inspections (QA)' }],
       '/material-traceability': [{ label: 'Purchase & Procurement' }, { label: 'Material Traceability' }],
+      '/qc/coil-inspections': [{ label: 'Quality Control' }, { label: 'Coil Inspections' }],
+      '/qc/certificate-inspections': [{ label: 'Quality Control' }, { label: 'Certificate Inspections' }],
       '/admin/approvals': [{ label: 'Administration' }, { label: 'Master Approvals' }],
       '/raw-material-price-approvals': [{ label: 'Administration' }, { label: 'Raw Material Price Approvals' }],
       '/ahus': [{ label: 'Master' }, { label: 'AHU Master' }],
@@ -519,6 +521,20 @@ const MainLayout = () => {
           ],
         },
         {
+          id: 'qc-module',
+          label: 'Quality Control',
+          icon: ShieldCheck,
+          isGroup: true,
+          children: [
+            {
+              label: 'Certificate Inspections',
+              path: '/qc/certificate-inspections',
+              icon: ShieldCheck,
+              permission: ['QC_CERTIFICATE_VIEW', 'QC_COIL_INSPECTION_VIEW'],
+            },
+          ],
+        },
+        {
           id: 'certificates-module',
           label: 'Certificates',
           icon: Award,
@@ -563,6 +579,7 @@ const MainLayout = () => {
     { label: 'Master BOMs', path: '/master-boms', category: 'BOM', permission: 'BOM_VIEW' },
     { label: 'Order BOMs', path: '/order-boms', category: 'BOM', permission: 'ORDER_BOM_VIEW' },
     { label: 'Work Orders', path: '/work-orders', category: 'Production', permission: 'WORK_ORDER_VIEW' },
+    { label: 'Certificate Inspections (QC)', path: '/qc/certificate-inspections', category: 'Quality Control', permission: ['QC_CERTIFICATE_VIEW', 'QC_COIL_INSPECTION_VIEW'] },
     { label: 'Pre-Test Certificate', path: '/certificates/pre-test', category: 'Certificates', permission: ['CERTIFICATE_VIEW', 'CERTIFICATE_CREATE'] },
     { label: 'Employee Master', path: '/employees', category: 'Organization', permission: 'EMPLOYEE_VIEW' },
     { label: 'Employee Tracking', path: '/employee-tracking', category: 'Organization', permission: 'employee_tracking.view' },
