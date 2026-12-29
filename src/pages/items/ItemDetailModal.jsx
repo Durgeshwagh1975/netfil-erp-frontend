@@ -451,6 +451,11 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                 <div className="font-mono text-sm font-bold text-primary-700 mt-0.5">
                   {displayItemCode}
                 </div>
+                {item.serialNumber && (
+                  <div className="font-mono text-[11px] font-semibold text-slate-700 mt-0.5">
+                    SN: {item.serialNumber}
+                  </div>
+                )}
               </div>
 
               <div>

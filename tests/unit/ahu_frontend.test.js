@@ -153,7 +153,9 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(getDetailKindForComponentCode("PRE_FILTER"), AHU_DETAIL_KINDS.FILTER);
     assert.equal(getDetailKindForComponentCode("FINE_FILTER"), AHU_DETAIL_KINDS.FILTER);
     assert.equal(getDetailKindForComponentCode("HEPA_FILTER"), AHU_DETAIL_KINDS.FILTER);
-    assert.equal(getDetailKindForComponentCode("MAGNEHELIC"), null);
+    assert.equal(getDetailKindForComponentCode("MAGNEHELIC"), AHU_DETAIL_KINDS.INSTRUMENT);
+    assert.equal(getDetailKindForComponentCode("GAUGE"), AHU_DETAIL_KINDS.INSTRUMENT);
+    assert.equal(getDetailKindForComponentCode("UNKNOWN_BULK"), null);
 
     assert.equal(isFilterComponentCode("PRE_FILTER"), true);
     assert.equal(isFilterComponentCode("MAGNEHELIC"), false);
@@ -759,7 +761,23 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       }
     );
 
-    // 1. Magnehelic: unavailable notice, no Save button, no invented inputs
+    // 1. Unconfigured bulk component: unavailable notice, no Save button, no forced inputs; Magnehelic supports Instrument + Serial Number
+    hooks.reset();
+    const bulkTree = AhuTechnicalDetailForm({
+      ahuId: "ahu-1",
+      assignment: {
+        _id: "assign-bulk",
+        status: "active",
+        component: { _id: "c-bulk", componentCode: "UNKNOWN_BULK", componentName: "Bulk Gasket" },
+        technicalDetail: null,
+      },
+      canCreateDetail: true,
+      canEditDetail: true,
+    });
+    assert.equal(textContent(bulkTree).includes("Technical Details Unavailable"), true);
+    assert.equal(collectNodes(bulkTree, (n) => n.type === "button").length, 0);
+    assert.equal(collectNodes(bulkTree, (n) => n.type === "input").length, 0);
+
     hooks.reset();
     const magTree = AhuTechnicalDetailForm({
       ahuId: "ahu-1",
@@ -772,9 +790,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       canCreateDetail: true,
       canEditDetail: true,
     });
-    assert.equal(textContent(magTree).includes("Magnehelic Technical Details Not Configured"), true);
-    assert.equal(collectNodes(magTree, (n) => n.type === "button").length, 0);
-    assert.equal(collectNodes(magTree, (n) => n.type === "input").length, 0);
+    assert.equal(collectNodes(magTree, (n) => n.type === "input" && n.props.name === "serialNumber").length, 1);
 
     // 2. Pre Filter: loads options with includeUnclassified: 'false' & strictly filters out HEPA & UNCLASSIFIED
     hooks.reset();

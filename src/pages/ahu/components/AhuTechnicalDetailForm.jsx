@@ -77,6 +77,7 @@ const AhuTechnicalDetailForm = ({
     staticPressure: '',
     efficiency: '',
     capacity: '',
+    serialNumber: '',
   });
   const [motorForm, setMotorForm] = useState({
     make: '',
@@ -84,6 +85,7 @@ const AhuTechnicalDetailForm = ({
     ratedOutput: '',
     rpm: '',
     supplySize: '',
+    serialNumber: '',
   });
   const [heaterForm, setHeaterForm] = useState({
     type: '',
@@ -91,6 +93,15 @@ const AhuTechnicalDetailForm = ({
     size: '',
     moc: '',
     rating: '',
+    serialNumber: '',
+  });
+  const [instrumentForm, setInstrumentForm] = useState({
+    make: '',
+    model: '',
+    range: '',
+    size: '',
+    remarks: '',
+    serialNumber: '',
   });
   const [selectedFilterId, setSelectedFilterId] = useState('');
   const [selectedFilterMeta, setSelectedFilterMeta] = useState({
@@ -127,6 +138,7 @@ const AhuTechnicalDetailForm = ({
           sourceDetail?.capacity !== null && sourceDetail?.capacity !== undefined
             ? String(sourceDetail.capacity)
             : '',
+        serialNumber: sourceDetail?.serialNumber || '',
       });
     } else if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
       setMotorForm({
@@ -141,6 +153,7 @@ const AhuTechnicalDetailForm = ({
             ? String(sourceDetail.rpm)
             : '',
         supplySize: sourceDetail?.supplySize || '',
+        serialNumber: sourceDetail?.serialNumber || '',
       });
     } else if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
       setHeaterForm({
@@ -152,6 +165,16 @@ const AhuTechnicalDetailForm = ({
           sourceDetail?.rating !== null && sourceDetail?.rating !== undefined
             ? String(sourceDetail.rating)
             : '',
+        serialNumber: sourceDetail?.serialNumber || '',
+      });
+    } else if (detailKind === AHU_DETAIL_KINDS.INSTRUMENT) {
+      setInstrumentForm({
+        make: sourceDetail?.make || '',
+        model: sourceDetail?.model || '',
+        range: sourceDetail?.range || '',
+        size: sourceDetail?.size || '',
+        remarks: sourceDetail?.remarks || '',
+        serialNumber: sourceDetail?.serialNumber || '',
       });
     } else if (detailKind === AHU_DETAIL_KINDS.FILTER) {
       if (isDraftMode) {
@@ -269,15 +292,25 @@ const AhuTechnicalDetailForm = ({
     });
   };
 
+  const updateInstrumentField = (field, value) => {
+    setInstrumentForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (isDraftMode && onDraftChange) onDraftChange(componentId, next);
+      return next;
+    });
+  };
+
   const handleClearDraft = () => {
     setErrorMessage('');
     setSuccessMessage('');
     if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
-      setBlowerForm({ make: '', model: '', staticPressure: '', efficiency: '', capacity: '' });
+      setBlowerForm({ make: '', model: '', staticPressure: '', efficiency: '', capacity: '', serialNumber: '' });
     } else if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
-      setMotorForm({ make: '', type: '', ratedOutput: '', rpm: '', supplySize: '' });
+      setMotorForm({ make: '', type: '', ratedOutput: '', rpm: '', supplySize: '', serialNumber: '' });
     } else if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
-      setHeaterForm({ type: '', make: '', size: '', moc: '', rating: '' });
+      setHeaterForm({ type: '', make: '', size: '', moc: '', rating: '', serialNumber: '' });
+    } else if (detailKind === AHU_DETAIL_KINDS.INSTRUMENT) {
+      setInstrumentForm({ make: '', model: '', range: '', size: '', remarks: '', serialNumber: '' });
     } else if (detailKind === AHU_DETAIL_KINDS.FILTER) {
       setSelectedFilterId('');
       setSelectedFilterMeta({ label: '', secondaryLabel: '', itemDoc: null });
@@ -300,10 +333,12 @@ const AhuTechnicalDetailForm = ({
           ? motorForm
           : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
             ? heaterForm
-            : {
-                catalogItem: selectedFilterId,
-                itemDoc: selectedFilterMeta.itemDoc,
-              };
+            : detailKind === AHU_DETAIL_KINDS.INSTRUMENT
+              ? instrumentForm
+              : {
+                  catalogItem: selectedFilterId,
+                  itemDoc: selectedFilterMeta.itemDoc,
+                };
 
     const existingCatalogId = existingDetail?.catalogItem?._id
       ? String(existingDetail.catalogItem._id)
@@ -320,14 +355,20 @@ const AhuTechnicalDetailForm = ({
       return setErrorMessage(validationError);
     }
 
+    // In persisted edit mode, send serialNumber explicitly (empty string triggers auto-generation if cleared)
+    const submitPayload =
+      detailKind !== AHU_DETAIL_KINDS.FILTER
+        ? { ...payload, serialNumber: String(draftState.serialNumber ?? '').trim() }
+        : payload;
+
     setSubmitting(true);
     try {
       if (hasExistingDetail) {
-        await updateDetail({ ahuId, componentId, ...payload }).unwrap();
+        await updateDetail({ ahuId, componentId, ...submitPayload }).unwrap();
         setSuccessMessage(`${component.componentName} technical details updated.`);
         if (onSuccess) onSuccess(`${component.componentName} technical details updated.`);
       } else {
-        await createDetail({ ahuId, componentId, ...payload }).unwrap();
+        await createDetail({ ahuId, componentId, ...submitPayload }).unwrap();
         setSuccessMessage(`${component.componentName} technical details saved.`);
         if (onSuccess) onSuccess(`${component.componentName} technical details saved.`);
       }
@@ -340,32 +381,31 @@ const AhuTechnicalDetailForm = ({
 
   const selectedCatalogDoc = selectedFilterMeta.itemDoc;
   const WrapperTag = isDraftMode ? 'div' : 'form';
+  const currentDraftState =
+    detailKind === AHU_DETAIL_KINDS.BLOWER
+      ? blowerForm
+      : detailKind === AHU_DETAIL_KINDS.MOTOR
+        ? motorForm
+        : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
+          ? heaterForm
+          : detailKind === AHU_DETAIL_KINDS.INSTRUMENT
+            ? instrumentForm
+            : { catalogItem: selectedFilterId, itemDoc: selectedFilterMeta.itemDoc };
+
   const hasAnyDraftValue = isDraftMode
-    ? hasDraftComponentDetailInput(
-        componentCode,
-        detailKind === AHU_DETAIL_KINDS.BLOWER
-          ? blowerForm
-          : detailKind === AHU_DETAIL_KINDS.MOTOR
-            ? motorForm
-            : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
-              ? heaterForm
-              : { catalogItem: selectedFilterId }
-      )
+    ? hasDraftComponentDetailInput(componentCode, currentDraftState)
     : false;
   const isDraftValid = hasAnyDraftValue
     ? !validateAndBuildComponentDetailPayload({
         componentCode,
         componentName: component.componentName,
-        draftState:
-          detailKind === AHU_DETAIL_KINDS.BLOWER
-            ? blowerForm
-            : detailKind === AHU_DETAIL_KINDS.MOTOR
-              ? motorForm
-              : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
-                ? heaterForm
-                : { catalogItem: selectedFilterId, itemDoc: selectedFilterMeta.itemDoc },
+        draftState: currentDraftState,
       }).error
     : false;
+
+  const displayedSerial = isDraftMode
+    ? String(currentDraftState?.serialNumber || '').trim()
+    : String(existingDetail?.serialNumber || '').trim();
 
   return (
     <WrapperTag
@@ -377,7 +417,17 @@ const AhuTechnicalDetailForm = ({
           <h3 className="text-sm font-bold text-slate-900">
             {component.componentName} — Technical Details
           </h3>
-          <div className="text-[11px] font-mono text-slate-500 mt-0.5">{componentCode}</div>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+            <span className="text-[11px] font-mono text-slate-500">{componentCode}</span>
+            {displayedSerial && (
+              <span
+                className="text-[11px] font-mono font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded"
+                data-testid="ahu-component-serial-badge"
+              >
+                SN: {displayedSerial}
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {isDraftMode ? (
@@ -481,6 +531,18 @@ const AhuTechnicalDetailForm = ({
               disabled={!canSubmit || submitting}
             />
           </FormField>
+          <FormField
+            label="Serial Number"
+            helperText="Leave empty to auto-generate (e.g. SN-000001)."
+          >
+            <Input
+              name="serialNumber"
+              value={blowerForm.serialNumber}
+              onChange={(e) => updateBlowerField('serialNumber', e.target.value)}
+              placeholder="Optional / Auto-generated"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
         </div>
       )}
 
@@ -533,6 +595,18 @@ const AhuTechnicalDetailForm = ({
               disabled={!canSubmit || submitting}
             />
           </FormField>
+          <FormField
+            label="Serial Number"
+            helperText="Leave empty to auto-generate (e.g. SN-000001)."
+          >
+            <Input
+              name="serialNumber"
+              value={motorForm.serialNumber}
+              onChange={(e) => updateMotorField('serialNumber', e.target.value)}
+              placeholder="Optional / Auto-generated"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
         </div>
       )}
 
@@ -579,6 +653,76 @@ const AhuTechnicalDetailForm = ({
               value={heaterForm.rating}
               onChange={(e) => updateHeaterField('rating', e.target.value)}
               placeholder="e.g. 18"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+          <FormField
+            label="Serial Number"
+            helperText="Leave empty to auto-generate (e.g. SN-000001)."
+          >
+            <Input
+              name="serialNumber"
+              value={heaterForm.serialNumber}
+              onChange={(e) => updateHeaterField('serialNumber', e.target.value)}
+              placeholder="Optional / Auto-generated"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+        </div>
+      )}
+
+      {/* MAGNEHELIC / GAUGE INSTRUMENT */}
+      {detailKind === AHU_DETAIL_KINDS.INSTRUMENT && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <FormField label="Make">
+            <Input
+              value={instrumentForm.make}
+              onChange={(e) => updateInstrumentField('make', e.target.value)}
+              placeholder="e.g. Dwyer"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+          <FormField label="Model">
+            <Input
+              value={instrumentForm.model}
+              onChange={(e) => updateInstrumentField('model', e.target.value)}
+              placeholder="e.g. 2000-250Pa"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+          <FormField label="Range">
+            <Input
+              value={instrumentForm.range}
+              onChange={(e) => updateInstrumentField('range', e.target.value)}
+              placeholder="e.g. 0-250 Pa"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+          <FormField label="Size">
+            <Input
+              value={instrumentForm.size}
+              onChange={(e) => updateInstrumentField('size', e.target.value)}
+              placeholder="e.g. 4 inch dial"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+          <FormField
+            label="Serial Number"
+            helperText="Leave empty to auto-generate (e.g. SN-000001)."
+          >
+            <Input
+              name="serialNumber"
+              value={instrumentForm.serialNumber}
+              onChange={(e) => updateInstrumentField('serialNumber', e.target.value)}
+              placeholder="Optional / Auto-generated"
+              disabled={!canSubmit || submitting}
+            />
+          </FormField>
+          <FormField label="Remarks">
+            <Input
+              value={instrumentForm.remarks}
+              onChange={(e) => updateInstrumentField('remarks', e.target.value)}
+              placeholder="Optional calibration or mounting note"
               disabled={!canSubmit || submitting}
             />
           </FormField>

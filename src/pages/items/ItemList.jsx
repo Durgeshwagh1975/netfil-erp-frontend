@@ -329,11 +329,21 @@ const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
     {
       key: 'itemCode',
       header: 'Item Code',
-      width: '140px',
+      width: '165px',
       render: (val, row) => (
-        <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50/80 px-2.5 py-1 rounded border border-blue-200/80 inline-block shadow-2xs">
-          {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
-        </span>
+        <div className="flex flex-col items-start gap-1">
+          <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50/80 px-2.5 py-1 rounded border border-blue-200/80 inline-block shadow-2xs">
+            {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
+          </span>
+          {row?.serialNumber && (
+            <span
+              className="font-mono text-[10.5px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200"
+              data-testid="item-serial-badge"
+            >
+              SN: {row.serialNumber}
+            </span>
+          )}
+        </div>
       ),
     },
     {

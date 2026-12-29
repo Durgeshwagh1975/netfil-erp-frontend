@@ -226,6 +226,17 @@ const AhuConfigurationModal = ({
                         <Clock size={12} className={isActiveTab ? 'text-amber-200' : 'text-amber-500'} />
                       )}
                       <span>{comp.componentName}</span>
+                      {draftState?.serialNumber && (
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                            isActiveTab
+                              ? 'bg-blue-500 text-blue-50'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          SN: {draftState.serialNumber}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

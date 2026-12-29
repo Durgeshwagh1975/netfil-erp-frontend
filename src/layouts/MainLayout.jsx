@@ -60,6 +60,7 @@ import {
   Sliders,
   Filter,
   Award,
+  QrCode,
 } from 'lucide-react';
 import { CERTIFICATE_TYPES, CERTIFICATE_TYPE_BY_SLUG } from '../constants/certificateTypes';
 
@@ -190,7 +191,7 @@ const MainLayout = () => {
     const productionPaths = ['/work-orders'];
     const isProductionChild = productionPaths.some((p) => path.startsWith(p));
 
-    const purchasePaths = ['/suppliers', '/purchase-enquiries', '/purchase-orders', '/goods-receipts', '/quality-inspections'];
+    const purchasePaths = ['/suppliers', '/purchase-enquiries', '/purchase-orders', '/goods-receipts', '/quality-inspections', '/material-traceability'];
     const isPurchaseChild = purchasePaths.some((p) => path.startsWith(p));
 
     const storePaths = ['/purchase-requisitions', '/stores', '/inventory', '/raw-materials'];
@@ -367,6 +368,7 @@ const MainLayout = () => {
       '/purchase-orders': [{ label: 'Purchase & Procurement' }, { label: 'Purchase Orders' }],
       '/goods-receipts': [{ label: 'Purchase & Procurement' }, { label: 'Goods Receipts (GRN)' }],
       '/quality-inspections': [{ label: 'Purchase & Procurement' }, { label: 'Quality Inspections (QA)' }],
+      '/material-traceability': [{ label: 'Purchase & Procurement' }, { label: 'Material Traceability' }],
       '/admin/approvals': [{ label: 'Administration' }, { label: 'Master Approvals' }],
       '/raw-material-price-approvals': [{ label: 'Administration' }, { label: 'Raw Material Price Approvals' }],
       '/ahus': [{ label: 'Master' }, { label: 'AHU Master' }],
@@ -420,6 +422,7 @@ const MainLayout = () => {
             { label: 'Purchase Enquiries', path: '/purchase-enquiries', icon: FileText, permission: 'PURCHASE_ENQUIRY_VIEW' },
             { label: 'Purchase Orders', path: '/purchase-orders', icon: ShoppingCart, permission: 'PURCHASE_ORDER_VIEW' },
             { label: 'Goods Receipts', path: '/goods-receipts', icon: Package, permission: 'GOODS_RECEIPT_VIEW' },
+            { label: 'Material Traceability', path: '/material-traceability', icon: QrCode, permission: ['PURCHASE_ORDER_VIEW', 'GOODS_RECEIPT_VIEW', 'SUPPLIER_VIEW', 'ITEM_VIEW', 'AHU_VIEW', 'CERTIFICATE_VIEW'] },
             { label: 'Quality Inspections', path: '/quality-inspections', icon: ShieldCheck, permission: ['QUALITY_INSPECTION_VIEW', 'GOODS_RECEIPT_VIEW'], hidden: true /* Temporarily hidden per change request */ },
           ],
         },
@@ -543,6 +546,7 @@ const MainLayout = () => {
     { label: 'Purchase Enquiries', path: '/purchase-enquiries', category: 'Purchase', permission: 'PURCHASE_ENQUIRY_VIEW' },
     { label: 'Purchase Orders', path: '/purchase-orders', category: 'Purchase', permission: 'PURCHASE_ORDER_VIEW' },
     { label: 'Goods Receipts (GRN)', path: '/goods-receipts', category: 'Purchase', permission: 'GOODS_RECEIPT_VIEW' },
+    { label: 'Material Traceability', path: '/material-traceability', category: 'Purchase', permission: ['PURCHASE_ORDER_VIEW', 'GOODS_RECEIPT_VIEW', 'SUPPLIER_VIEW', 'ITEM_VIEW', 'AHU_VIEW', 'CERTIFICATE_VIEW'] },
     { label: 'Quality Inspections (QA)', path: '/quality-inspections', category: 'Purchase', permission: ['QUALITY_INSPECTION_VIEW', 'GOODS_RECEIPT_VIEW'], hidden: true /* Temporarily hidden per change request */ },
     { label: 'Items Catalog', path: '/items', category: 'Item Master', permission: 'ITEM_VIEW' },
     { label: 'Item Groups', path: '/item-groups', category: 'Item Master', permission: 'ITEM_GROUP_VIEW' },

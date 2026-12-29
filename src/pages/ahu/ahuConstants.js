@@ -52,6 +52,7 @@ export const AHU_DETAIL_KINDS = {
   MOTOR: 'MOTOR_DETAIL',
   ELECTRIC_HEATER: 'ELECTRIC_HEATER_DETAIL',
   FILTER: 'FILTER_DETAIL',
+  INSTRUMENT: 'INSTRUMENT_DETAIL',
 };
 
 export const COMPONENT_CODE_TO_DETAIL_KIND = {
@@ -63,7 +64,32 @@ export const COMPONENT_CODE_TO_DETAIL_KIND = {
   PRE_FILTER: AHU_DETAIL_KINDS.FILTER,
   FINE_FILTER: AHU_DETAIL_KINDS.FILTER,
   HEPA_FILTER: AHU_DETAIL_KINDS.FILTER,
+  MAGNEHELIC: AHU_DETAIL_KINDS.INSTRUMENT,
+  GAUGE: AHU_DETAIL_KINDS.INSTRUMENT,
+  PRESSURE_GAUGE: AHU_DETAIL_KINDS.INSTRUMENT,
+  DIFFERENTIAL_GAUGE: AHU_DETAIL_KINDS.INSTRUMENT,
+  DIFFERENTIAL_PRESSURE_GAUGE: AHU_DETAIL_KINDS.INSTRUMENT,
+  TEMPERATURE_GAUGE: AHU_DETAIL_KINDS.INSTRUMENT,
 };
+
+export const SERIAL_APPLICABLE_COMPONENT_CODES = [
+  'BLOWER',
+  'REGENERATION_BLOWER',
+  'MOTOR',
+  'REGENERATION_MOTOR',
+  'ELECTRIC_HEATER',
+  'MAGNEHELIC',
+  'GAUGE',
+  'PRESSURE_GAUGE',
+  'DIFFERENTIAL_GAUGE',
+  'DIFFERENTIAL_PRESSURE_GAUGE',
+  'TEMPERATURE_GAUGE',
+];
+
+export function isSerialApplicableComponentCode(componentCode) {
+  const normalized = String(componentCode || '').trim().toUpperCase();
+  return SERIAL_APPLICABLE_COMPONENT_CODES.includes(normalized);
+}
 
 export const AHU_FILTER_COMPONENT_CODES = ['PRE_FILTER', 'FINE_FILTER', 'HEPA_FILTER'];
 
@@ -312,9 +338,10 @@ export function hasDraftComponentDetailInput(componentCode, draftState) {
     return Boolean(String(draftState.catalogItem || '').trim());
   }
   const fieldsByKind = {
-    [AHU_DETAIL_KINDS.BLOWER]: ['make', 'model', 'staticPressure', 'efficiency', 'capacity'],
-    [AHU_DETAIL_KINDS.MOTOR]: ['make', 'type', 'ratedOutput', 'rpm', 'supplySize'],
-    [AHU_DETAIL_KINDS.ELECTRIC_HEATER]: ['type', 'make', 'size', 'moc', 'rating'],
+    [AHU_DETAIL_KINDS.BLOWER]: ['make', 'model', 'staticPressure', 'efficiency', 'capacity', 'serialNumber'],
+    [AHU_DETAIL_KINDS.MOTOR]: ['make', 'type', 'ratedOutput', 'rpm', 'supplySize', 'serialNumber'],
+    [AHU_DETAIL_KINDS.ELECTRIC_HEATER]: ['type', 'make', 'size', 'moc', 'rating', 'serialNumber'],
+    [AHU_DETAIL_KINDS.INSTRUMENT]: ['make', 'model', 'range', 'size', 'remarks', 'serialNumber'],
   };
   return (fieldsByKind[detailKind] || []).some(
     (k) => String(draftState[k] ?? '').trim() !== ''
@@ -331,6 +358,11 @@ export function validateAndBuildComponentDetailPayload({
   const detailKind = getDetailKindForComponentCode(normalizedCode);
   if (!detailKind) {
     return { error: `Technical details are not configured for ${componentName || normalizedCode}.` };
+  }
+
+  const trimmedSerial = String(draftState.serialNumber ?? '').trim();
+  if (trimmedSerial.length > 100) {
+    return { error: 'Serial Number cannot exceed 100 characters.' };
   }
 
   if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
@@ -351,6 +383,7 @@ export function validateAndBuildComponentDetailPayload({
         staticPressure: sp.value,
         efficiency: eff.value,
         capacity: cap.value,
+        ...(trimmedSerial ? { serialNumber: trimmedSerial } : {}),
       },
     };
   }
@@ -371,6 +404,7 @@ export function validateAndBuildComponentDetailPayload({
         ratedOutput: rated.value,
         rpm: rpm.value,
         supplySize: String(draftState.supplySize ?? '').trim(),
+        ...(trimmedSerial ? { serialNumber: trimmedSerial } : {}),
       },
     };
   }
@@ -389,6 +423,20 @@ export function validateAndBuildComponentDetailPayload({
         size: String(draftState.size ?? '').trim(),
         moc: String(draftState.moc ?? '').trim(),
         rating: rating.value,
+        ...(trimmedSerial ? { serialNumber: trimmedSerial } : {}),
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.INSTRUMENT) {
+    return {
+      payload: {
+        make: String(draftState.make ?? '').trim(),
+        model: String(draftState.model ?? '').trim(),
+        range: String(draftState.range ?? '').trim(),
+        size: String(draftState.size ?? '').trim(),
+        remarks: String(draftState.remarks ?? '').trim(),
+        ...(trimmedSerial ? { serialNumber: trimmedSerial } : {}),
       },
     };
   }

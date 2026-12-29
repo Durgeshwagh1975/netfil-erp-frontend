@@ -61,6 +61,7 @@ const RawMaterialPriceApprovals = lazy(() => import('./pages/inventory/RawMateri
 const InventoryStockList = lazy(() => import('./pages/inventory/InventoryStockList'));
 const StockTransactionsList = lazy(() => import('./pages/inventory/StockTransactionsList'));
 const QualityInspectionList = lazy(() => import('./pages/quality/QualityInspectionList'));
+const MaterialTraceability = lazy(() => import('./pages/materialTraceability/MaterialTraceability'));
 const AdminApprovals = lazy(() => import('./pages/admin/AdminApprovals'));
 
 const ItemListRoute = () => {
@@ -511,6 +512,18 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Quality Inspection Error">
                           <QualityInspectionList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Material Traceability Route (Read-only under Purchase) */}
+                  <Route element={<ProtectedRoute requiredPermission={["PURCHASE_ORDER_VIEW", "GOODS_RECEIPT_VIEW", "SUPPLIER_VIEW", "ITEM_VIEW", "AHU_VIEW", "CERTIFICATE_VIEW"]} />}>
+                    <Route
+                      path="/material-traceability"
+                      element={
+                        <ErrorBoundary level="module" title="Material Traceability Error">
+                          <MaterialTraceability />
                         </ErrorBoundary>
                       }
                     />

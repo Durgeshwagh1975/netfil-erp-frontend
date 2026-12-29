@@ -141,11 +141,21 @@ const RawMaterialList = () => {
     {
       key: 'itemCode',
       header: 'Item Code',
-      width: '140px',
+      width: '165px',
       render: (val, row) => (
-        <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 text-xs">
-          {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
-        </span>
+        <div className="flex flex-col items-start gap-1">
+          <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 text-xs">
+            {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
+          </span>
+          {row?.serialNumber && (
+            <span
+              className="font-mono text-[10.5px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200"
+              data-testid="raw-serial-badge"
+            >
+              SN: {row.serialNumber}
+            </span>
+          )}
+        </div>
       ),
     },
     {

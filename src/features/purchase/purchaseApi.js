@@ -337,6 +337,16 @@ export const purchaseApi = apiSlice.injectEndpoints({
         { type: 'GoodsReceipts', id: 'LIST' },
       ],
     }),
+
+    // --- Material Traceability (Read-Only Search & View) ---
+    getMaterialTraceability: builder.query({
+      query: (params = {}) => ({
+        url: '/material-traceability',
+        method: 'get',
+        params,
+      }),
+      keepUnusedDataFor: 0,
+    }),
   }),
 });
 
@@ -389,4 +399,7 @@ export const {
   useUpdateGoodsReceiptMutation,
   useUpdateGoodsReceiptStatusMutation,
   useDeleteGoodsReceiptMutation,
+  // Material Traceability
+  useGetMaterialTraceabilityQuery,
+  useLazyGetMaterialTraceabilityQuery,
 } = purchaseApi;

@@ -381,6 +381,14 @@ const AhuDetail = () => {
                         <div className="text-xs font-semibold text-slate-900 truncate">
                           {comp.componentName || 'Component'}
                         </div>
+                        {assign.technicalDetail?.serialNumber && (
+                          <div
+                            className="text-[11px] font-mono font-semibold text-blue-700 mt-0.5 truncate"
+                            data-testid="ahu-detail-component-serial"
+                          >
+                            SN: {assign.technicalDetail.serialNumber}
+                          </div>
+                        )}
                         <div className="text-[11px] font-mono text-slate-500">
                           {comp.componentCode}
                         </div>

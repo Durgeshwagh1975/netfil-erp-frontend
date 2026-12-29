@@ -211,6 +211,7 @@ const ItemFormModal = ({
 
   const [formData, setFormData] = useState({
     itemCode: 'AUTO',
+    serialNumber: '',
     itemName: initialItemName || '',
     itemGroup: '',
     itemCategory: '',
@@ -701,6 +702,7 @@ const ItemFormModal = ({
 
         setFormData({
           itemCode: item.itemCode || '',
+          serialNumber: item.serialNumber || '',
           itemName: item.itemName || '',
           itemGroup: initGroupId,
           itemCategory: item.itemCategory?._id || item.itemCategory || '',
@@ -800,6 +802,7 @@ const ItemFormModal = ({
         setFaceVelocityAmbiguityError('');
         setFormData({
           itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO',
+          serialNumber: '',
           itemName: initialItemName || '',
           itemGroup: '',
           itemCategory: '',
@@ -1640,7 +1643,7 @@ const ItemFormModal = ({
 
     setFormData((prev) => ({
       ...prev,
-      ...(prev.productType !== pType ? { itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO' } : {}),
+      ...(prev.productType !== pType ? { itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO', serialNumber: '' } : {}),
       productType: pType,
       itemType: nextItemType,
       itemGroup: targetGroupId || prev.itemGroup,
@@ -2452,6 +2455,9 @@ const ItemFormModal = ({
       if (isEditMode && !String(formData.itemCode || '').trim()) {
         return 'Part Code is required.';
       }
+      if (String(formData.serialNumber || '').trim().length > 100) {
+        return 'Serial Number cannot exceed 100 characters.';
+      }
       const mustHavePCat = !isEditMode || Boolean(item?.pCatUrl);
       const hasPCatSelection = Boolean(pendingPCatFile) || Boolean(String(formData.pCatUrl || '').trim());
       if (mustHavePCat && !hasPCatSelection) {
@@ -2740,7 +2746,11 @@ const ItemFormModal = ({
     });
     if (!isEditMode && savedItem?.itemCode) {
       setCreatedItemCode(savedItem.itemCode);
-      setFormData((prev) => ({ ...prev, itemCode: savedItem.itemCode }));
+      setFormData((prev) => ({
+        ...prev,
+        itemCode: savedItem.itemCode,
+        ...(savedItem.serialNumber ? { serialNumber: savedItem.serialNumber } : {}),
+      }));
     }
     const displayCreatedCode = formatItemCodeWithCategory(
       savedItem?.itemCode,
@@ -2821,6 +2831,9 @@ const ItemFormModal = ({
         itemCode: resolvedSubmitItemCode,
         ...(!isEditMode && formData.productType === 'RAW_ITEM' && trimmedManualRawCode && trimmedManualRawCode !== 'AUTO'
           ? { isManualItemCode: true }
+          : {}),
+        ...(formData.productType === 'RAW_ITEM'
+          ? { serialNumber: String(formData.serialNumber || '').trim() }
           : {}),
         itemName: formData.itemName.trim(),
         productType: formData.productType,
@@ -3439,31 +3452,46 @@ const ItemFormModal = ({
                 />
               </FormField>
 
-              {/* Part Code (Optional on Create, Editable on Edit for Raw Material) */}
+              {/* Part Code & Serial Number (Optional on Create, Editable on Edit for Raw Material) */}
               {formData.productType === 'RAW_ITEM' && (
-                <FormField
-                  label="Part Code"
-                  required={isEditMode}
-                  fullWidth
-                  helperText={
-                    isEditMode
-                      ? 'Unique Part Code / Item Code linked to this Raw Material.'
-                      : `Optional. Enter a manual Part Code or leave empty to auto-generate${rawAutoPreviewCode ? ` (${rawAutoPreviewCode})` : ''}.`
-                  }
-                >
-                  <Input
-                    name="itemCode"
-                    aria-label="Part Code"
-                    placeholder={
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <FormField
+                    label="Part Code"
+                    required={isEditMode}
+                    helperText={
                       isEditMode
-                        ? 'e.g. RM-SS304-2MM'
-                        : `Leave empty to auto-generate${rawAutoPreviewCode ? ` (e.g. ${rawAutoPreviewCode})` : ''}`
+                        ? 'Unique Part Code / Item Code linked to this Raw Material.'
+                        : `Optional. Enter a manual Part Code or leave empty to auto-generate${rawAutoPreviewCode ? ` (${rawAutoPreviewCode})` : ''}.`
                     }
-                    value={formData.itemCode === 'AUTO' ? '' : formData.itemCode}
-                    onChange={handleChange}
-                    disabled={submitting}
-                  />
-                </FormField>
+                  >
+                    <Input
+                      name="itemCode"
+                      aria-label="Part Code"
+                      placeholder={
+                        isEditMode
+                          ? 'e.g. RM-SS304-2MM'
+                          : `Leave empty to auto-generate${rawAutoPreviewCode ? ` (e.g. ${rawAutoPreviewCode})` : ''}`
+                      }
+                      value={formData.itemCode === 'AUTO' ? '' : formData.itemCode}
+                      onChange={handleChange}
+                      disabled={submitting}
+                    />
+                  </FormField>
+
+                  <FormField
+                    label="Serial Number"
+                    helperText="Optional. Enter a manual Serial Number or leave empty to auto-generate (e.g. SN-000001)."
+                  >
+                    <Input
+                      name="serialNumber"
+                      aria-label="Serial Number"
+                      placeholder="Leave empty to auto-generate (e.g. SN-000001)"
+                      value={formData.serialNumber || ''}
+                      onChange={handleChange}
+                      disabled={submitting}
+                    />
+                  </FormField>
+                </div>
               )}
 
               {/* 2-Column: Item Category, Inventory UOM */}
