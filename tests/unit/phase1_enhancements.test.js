@@ -398,14 +398,16 @@ describe("Phase 1 Enhancements - Frontend", () => {
       _id: "pr2",
       prNumber: "PR-000002",
       status: "APPROVED",
-      requestingEmployee: { fullName: "Legacy Employee" },
+      requestingEmployee: { employeeCode: "EMP099", fullName: "Legacy Employee" },
       department: { departmentName: "Purchase" },
       items: [],
       statusHistory: [],
     };
     dHooks.reset();
     const legacyDetailTree = detailMod.exports.default({});
-    assert.ok(textContent(legacyDetailTree).includes("Legacy Employee"));
+    const legacyDetailText = textContent(legacyDetailTree);
+    assert.ok(legacyDetailText.includes("EMP099"));
+    assert.equal(legacyDetailText.includes("Legacy Employee"), false);
   });
 
   test("3. ItemCategoryFormModal manages Category Specifications in Create/Edit and ItemCategoryDetailModal is strictly read-only", async () => {

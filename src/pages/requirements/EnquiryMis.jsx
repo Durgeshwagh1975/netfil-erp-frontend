@@ -366,7 +366,7 @@ const EnquiryMis = () => {
       {
         key: 'salesPerson',
         header: 'Sales Person',
-        render: (_, row) => row?.salesPerson?.employeeCode || row?.salesPerson?.fullName || '-',
+        render: (_, row) => row?.salesPerson?.employeeCode || '-',
       },
       {
         key: 'followUpDate',
@@ -470,8 +470,6 @@ const EnquiryMis = () => {
   const salesPersonColumns = useMemo(
     () => [
       { key: 'employeeCode', header: 'Employee Code', sortable: true },
-      { key: 'fullName', header: 'Sales Person Name', sortable: true },
-      { key: 'designation', header: 'Designation' },
       { key: 'totalEnquiries', header: 'Total Enquiries', sortable: true },
       { key: 'pendingQuotations', header: 'Pending Quotations' },
       { key: 'wonEnquiries', header: 'Won Enquiries' },
@@ -656,7 +654,7 @@ const EnquiryMis = () => {
                 <option value="all">All Sales Persons</option>
                 {salesPersons.map((emp) => (
                   <option key={emp._id} value={emp._id}>
-                    {emp.employeeCode || emp.fullName}
+                    {emp.employeeCode || '—'}
                   </option>
                 ))}
               </Select>

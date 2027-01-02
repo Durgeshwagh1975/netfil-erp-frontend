@@ -178,11 +178,8 @@ const PurchaseRequisitionList = () => {
         render: (_, row) => (
           <div>
             <div className="font-semibold text-slate-900">
-              {row.requestedBy || row.requestingEmployee?.fullName || row.requestingEmployee?.employeeCode || '—'}
+              {row.requestedBy || row.requestingEmployee?.employeeCode || '—'}
             </div>
-            {!row.requestedBy && row.requestingEmployee?.designation && (
-              <div className="text-[11px] text-slate-500">{row.requestingEmployee.designation}</div>
-            )}
           </div>
         )
       },

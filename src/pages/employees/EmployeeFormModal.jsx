@@ -17,11 +17,7 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
 
   const [formData, setFormData] = useState({
     employeeCode: '',
-    fullName: '',
     department: '',
-    designation: '',
-    email: '',
-    mobile: '',
     joiningDate: '',
     status: 'active',
   });
@@ -55,22 +51,14 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
 
       setFormData({
         employeeCode: employee.employeeCode || '',
-        fullName: employee.fullName || '',
         department: employee.department?._id || employee.department || '',
-        designation: employee.designation || '',
-        email: employee.email || '',
-        mobile: employee.mobile || '',
         joiningDate: formattedDate,
         status: employee.status || 'active',
       });
     } else {
       setFormData({
         employeeCode: nextCodeData?.nextCode || '',
-        fullName: '',
         department: '',
-        designation: '',
-        email: '',
-        mobile: '',
         joiningDate: new Date().toISOString().split('T')[0],
         status: 'active',
       });
@@ -135,20 +123,11 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
   };
 
   const validate = () => {
-    if (!formData.fullName.trim()) {
-      return 'Full name is required.';
-    }
     if (!formData.department) {
       return 'Please select a department.';
     }
-    if (!formData.designation.trim()) {
-      return 'Designation is required.';
-    }
     if (!formData.joiningDate) {
       return 'Joining date is required.';
-    }
-    if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      return 'Please enter a valid email address.';
     }
     if (fileError) {
       return fileError;
@@ -173,11 +152,7 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
       if (!isEditMode && formData.employeeCode) {
         data.append('employeeCode', formData.employeeCode);
       }
-      data.append('fullName', formData.fullName);
       data.append('department', formData.department);
-      data.append('designation', formData.designation);
-      if (formData.email) data.append('email', formData.email);
-      if (formData.mobile) data.append('mobile', formData.mobile);
       data.append('joiningDate', formData.joiningDate);
       data.append('status', formData.status);
 
@@ -276,21 +251,6 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
 
           <div className="form-group">
             <label className="form-label">
-              Full Name <span className="required">*</span>
-            </label>
-            <input
-              type="text"
-              name="fullName"
-              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs text-slate-800 bg-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
-              placeholder="Enter full name"
-              value={formData.fullName}
-              onChange={handleChange}
-              disabled={submitting}
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">
               Department <span className="required">*</span>
             </label>
             <select
@@ -307,47 +267,6 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
                 </option>
               ))}
             </select>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">
-              Designation <span className="required">*</span>
-            </label>
-            <input
-              type="text"
-              name="designation"
-              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs text-slate-800 bg-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
-              placeholder="e.g. Senior Engineer"
-              value={formData.designation}
-              onChange={handleChange}
-              disabled={submitting}
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Email Address</label>
-            <input
-              type="email"
-              name="email"
-              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs text-slate-800 bg-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
-              placeholder="employee@company.com"
-              value={formData.email}
-              onChange={handleChange}
-              disabled={submitting}
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Mobile Number</label>
-            <input
-              type="text"
-              name="mobile"
-              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs text-slate-800 bg-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
-              placeholder="+91 9876543210"
-              value={formData.mobile}
-              onChange={handleChange}
-              disabled={submitting}
-            />
           </div>
 
           <div className="form-group">
@@ -416,8 +335,8 @@ const EmployeeFormModal = ({ employee, isOpen, onClose, onSuccess }) => {
             <div className="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded text-xs">
               <div className="flex items-center gap-2 truncate">
                 <FileText size={16} className="text-blue-600 shrink-0" />
-                <span className="font-medium text-slate-800 truncate">
-                  {employee.employeeDocument.fileName || 'employee_document.pdf'}
+                <span className="font-medium text-slate-800 truncate font-mono">
+                  {`${employee.employeeCode || 'EMP'}_document.pdf`}
                 </span>
                 <span className="text-slate-400">—</span>
                 <span className="text-slate-500 shrink-0">

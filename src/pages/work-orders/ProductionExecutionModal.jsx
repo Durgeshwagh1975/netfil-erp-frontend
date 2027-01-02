@@ -184,8 +184,8 @@ const ProductionExecutionModal = ({ isOpen, workOrder, onClose, onSuccess }) => 
               </div>
               <div>
                 <div className="text-xs text-slate-600">Started By</div>
-                <div className="text-sm font-medium text-slate-900">
-                  {activeExecution.startedBy?.username || 'Production Supervisor'}
+                <div className="text-sm font-medium text-slate-900 font-mono">
+                  {activeExecution.startedBy?.employee?.employeeCode || activeExecution.startedBy?.employeeCode || '—'}
                 </div>
               </div>
             </div>

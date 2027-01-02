@@ -336,7 +336,7 @@ const SalesOrderAttachmentsSection = ({
                             <span>•</span>
                             <span className="flex items-center gap-1">
                               <User size={11} />
-                              {attachment.uploadedBy.fullName || attachment.uploadedBy.username}
+                              {attachment.uploadedBy.employee?.employeeCode || attachment.uploadedBy.employeeCode || 'System'}
                             </span>
                           </>
                         )}
@@ -547,7 +547,7 @@ const SalesOrderAttachmentsSection = ({
                                     <span>•</span>
                                     <span>Uploaded: {formatDateTime(hist.uploadedAt)}</span>
                                     {hist.uploadedBy && (
-                                      <span>by {hist.uploadedBy.fullName || hist.uploadedBy.username}</span>
+                                      <span>by {hist.uploadedBy.employee?.employeeCode || hist.uploadedBy.employeeCode || 'System'}</span>
                                     )}
                                   </div>
 

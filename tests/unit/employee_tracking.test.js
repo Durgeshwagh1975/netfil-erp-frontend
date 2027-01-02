@@ -422,7 +422,6 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     assert.deepEqual(
       [...capturedColumns.map((c) => c.header)],
       [
-        "Employee Name",
         "Employee Code",
         "Total Enquiries",
         "Won Enquiries",
@@ -456,7 +455,7 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     assert.equal(navigatedUrls.length, 1);
     assert.equal(
       navigatedUrls[0],
-      "/requirements?employeeId=e1&employeeCode=EMP001&employeeName=Alice+Sharma&status=won&fromDate=2026-12-01"
+      "/requirements?employeeId=e1&employeeCode=EMP001&status=won&fromDate=2026-12-01"
     );
 
     // Debounced search (300ms): rapid keystrokes cancel intermediate timers and only send search after timer fires
@@ -733,7 +732,8 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
 
     const pageText = textContent(tree);
     assert.ok(pageText.includes("Employee Tracking Filter:"));
-    assert.ok(pageText.includes("EMP001 — Alice Sharma"));
+    assert.ok(pageText.includes("EMP001"));
+    assert.equal(pageText.includes("Alice Sharma"), false);
     assert.ok(pageText.includes("REQ-000102"));
     assert.ok(pageText.includes("SO-001"));
     assert.ok(pageText.includes("CONFIRMED"));

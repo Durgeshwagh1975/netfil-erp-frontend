@@ -40,7 +40,6 @@ const RequirementList = () => {
 
   const urlEmployeeId = searchParams.get('employeeId') || '';
   const urlEmployeeCode = searchParams.get('employeeCode') || '';
-  const urlEmployeeName = searchParams.get('employeeName') || '';
   const urlFromDate = searchParams.get('fromDate') || '';
   const urlToDate = searchParams.get('toDate') || '';
   const urlStatus = searchParams.get('status') || 'all';
@@ -157,6 +156,7 @@ const RequirementList = () => {
 
       const term = searchTerm.toLowerCase();
       const reqNo = (req.requirementNo || '').toLowerCase();
+      const empCode = (req.employeeCode || req.employee?.employeeCode || '').toLowerCase();
       const partyName = typeof req.client === 'object' ? (req.client?.companyName || '').toLowerCase() : '';
       const partyCode = typeof req.client === 'object' ? (req.client?.clientCode || '').toLowerCase() : '';
       const itemName = typeof req.item === 'object' ? (req.item?.itemName || '').toLowerCase() : '';
@@ -165,6 +165,7 @@ const RequirementList = () => {
 
       return (
         reqNo.includes(term) ||
+        empCode.includes(term) ||
         partyName.includes(term) ||
         partyCode.includes(term) ||
         itemName.includes(term) ||
@@ -451,14 +452,12 @@ const RequirementList = () => {
       minWidth: '150px',
       render: (_, row) => {
         const empCode = row.employeeCode || row.employee?.employeeCode;
-        const empName = row.employeeName || row.employee?.fullName;
-        if (!empCode && !empName) {
+        if (!empCode) {
           return <span className="text-slate-400 text-xs italic">Not Available</span>;
         }
         return (
           <div className="flex flex-col text-xs leading-tight">
-            <span className="font-mono font-semibold text-slate-800">{empCode || 'Not Available'}</span>
-            {empName && <span className="text-slate-500 truncate max-w-[140px]">{empName}</span>}
+            <span className="font-mono font-semibold text-slate-800">{empCode}</span>
           </div>
         );
       },
@@ -578,7 +577,7 @@ const RequirementList = () => {
                 <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-blue-200">
                   {urlEmployeeId === 'unattributed'
                     ? 'Not Available (Historical)'
-                    : [urlEmployeeCode, urlEmployeeName].filter(Boolean).join(' — ') || urlEmployeeId}
+                    : urlEmployeeCode || urlEmployeeId}
                 </span>
               )}
               {(urlFromDate || urlToDate) && (

@@ -199,7 +199,7 @@ const EditUserModal = ({ user, isOpen, onClose, onSuccess, existingUsers = [] })
             <option value="">-- Select Employee --</option>
             {eligibleEmployees.map((emp) => (
               <option key={emp._id} value={emp._id}>
-                {emp.employeeCode} — {emp.fullName} ({emp.department?.departmentName || 'No Dept'})
+                {emp.employeeCode}
               </option>
             ))}
           </Select>

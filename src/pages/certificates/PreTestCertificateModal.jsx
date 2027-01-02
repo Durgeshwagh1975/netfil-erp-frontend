@@ -500,9 +500,9 @@ const PreTestCertificateModal = ({
               </div>
               {activeRequest?.specSubmittedAt && (
                 <div className="text-[11px] text-slate-600">
-                  Sent to QC by <strong>{activeRequest.specSubmittedBy?.fullName || activeRequest.specSubmittedBy?.username || 'Certificate Team'}</strong> ({formatCertDateDisplay(activeRequest.specSubmittedAt)})
+                  Sent to QC by <strong>{activeRequest.specSubmittedBy?.employee?.employeeCode || activeRequest.specSubmittedBy?.employeeCode || 'Certificate Team'}</strong> ({formatCertDateDisplay(activeRequest.specSubmittedAt)})
                   {activeRequest.qcSubmittedAt && (
-                    <> • QC Submitted by <strong>{activeRequest.qcSubmittedBy?.fullName || activeRequest.qcSubmittedBy?.username || 'QC'}</strong> ({formatCertDateDisplay(activeRequest.qcSubmittedAt)})</>
+                    <> • QC Submitted by <strong>{activeRequest.qcSubmittedBy?.employee?.employeeCode || activeRequest.qcSubmittedBy?.employeeCode || 'QC'}</strong> ({formatCertDateDisplay(activeRequest.qcSubmittedAt)})</>
                   )}
                 </div>
               )}
@@ -512,7 +512,7 @@ const PreTestCertificateModal = ({
           {!isReissue && workflowStatus === 'RETURNED_FOR_CORRECTION' && activeRequest?.returnReason && (
             <Alert
               type="warning"
-              message={`Returned by QC (${activeRequest.returnedBy?.fullName || activeRequest.returnedBy?.username || 'QC'}): ${activeRequest.returnReason}. Review & Send to QC again.`}
+              message={`Returned by QC (${activeRequest.returnedBy?.employee?.employeeCode || activeRequest.returnedBy?.employeeCode || 'QC'}): ${activeRequest.returnReason}. Review & Send to QC again.`}
             />
           )}
 

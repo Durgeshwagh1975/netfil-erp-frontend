@@ -1246,6 +1246,18 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
                 <div>
+                  <strong>Created By:</strong>{' '}
+                  <span className="font-mono font-semibold text-slate-900">
+                    {item.createdBy?.employee?.employeeCode || item.createdBy?.employeeCode || 'System'}
+                  </span>
+                </div>
+                <div>
+                  <strong>Last Modified By:</strong>{' '}
+                  <span className="font-mono font-semibold text-slate-900">
+                    {item.updatedBy?.employee?.employeeCode || item.updatedBy?.employeeCode || 'System'}
+                  </span>
+                </div>
+                <div>
                   <strong>Created At:</strong> {formatDate(item.createdAt)}
                 </div>
                 <div>

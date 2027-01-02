@@ -36,7 +36,7 @@ const EmployeeList = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [departmentFilter, setDepartmentFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('name_asc');
+  const [sortBy, setSortBy] = useState('code_asc');
 
   // Debounce search input (350ms)
   useEffect(() => {
@@ -86,7 +86,7 @@ const EmployeeList = () => {
     setDebouncedSearch('');
     setStatusFilter('all');
     setDepartmentFilter('all');
-    setSortBy('name_asc');
+    setSortBy('code_asc');
     setPage(1);
   };
 
@@ -103,8 +103,8 @@ const EmployeeList = () => {
   const columns = [
     {
       key: 'employeeCode',
-      header: 'Code',
-      width: '110px',
+      header: 'Employee Code',
+      width: '140px',
       render: (val) => (
         <span className="font-mono" style={{ fontWeight: 600, color: 'var(--primary-700)' }}>
           {val}
@@ -112,27 +112,10 @@ const EmployeeList = () => {
       ),
     },
     {
-      key: 'fullName',
-      header: 'Full Name',
-      width: '200px',
-      render: (val) => <strong style={{ color: 'var(--neutral-900)' }}>{val}</strong>,
-    },
-    {
       key: 'department',
       header: 'Department',
-      width: '160px',
-      render: (val) => val?.departmentName ? val.departmentName : <span className="text-muted">Unassigned</span>,
-    },
-    {
-      key: 'designation',
-      header: 'Designation',
-      width: '160px',
-    },
-    {
-      key: 'email',
-      header: 'Email',
       width: '180px',
-      render: (val) => val ? val : <span className="text-muted">—</span>,
+      render: (val) => val?.departmentName ? val.departmentName : <span className="text-muted">Unassigned</span>,
     },
     {
       key: 'joiningDate',
@@ -186,7 +169,7 @@ const EmployeeList = () => {
     searchTerm ||
     statusFilter !== 'all' ||
     departmentFilter !== 'all' ||
-    sortBy !== 'name_asc'
+    sortBy !== 'code_asc'
   );
 
   return (
@@ -229,7 +212,7 @@ const EmployeeList = () => {
             <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <Input
               className="pl-8"
-              placeholder="Search by code, name, designation, department, email..."
+              placeholder="Search by employee code or department..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -271,8 +254,6 @@ const EmployeeList = () => {
                 onChange={(e) => setSortBy(e.target.value)}
                 style={{ width: '170px' }}
               >
-                <option value="name_asc">Name: A to Z</option>
-                <option value="name_desc">Name: Z to A</option>
                 <option value="code_asc">Code: Ascending</option>
                 <option value="code_desc">Code: Descending</option>
                 <option value="joining_newest">Joining: Newest</option>

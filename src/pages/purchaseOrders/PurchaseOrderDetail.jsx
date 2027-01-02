@@ -372,8 +372,8 @@ const PurchaseOrderDetail = () => {
           <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <UserCheck size={14} className="text-blue-600" /> Commercial Buyer
           </div>
-          <div className="font-semibold text-sm text-slate-900">
-            {po.buyer?.fullName || po.buyer?.username || '—'}
+          <div className="font-semibold font-mono text-sm text-slate-900">
+            {po.buyer?.employee?.employeeCode || po.buyer?.employeeCode || '—'}
           </div>
           <div className="text-xs text-slate-500">
             Currency: <span className="font-mono font-semibold text-slate-800">{po.currency || 'INR'}</span> (Ex: {po.exchangeRate || 1})

@@ -1900,10 +1900,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
               helperText={
                 !isEditMode
                   ? (loggedInEmployee
-                    ? `Auto-selected from logged-in user: ${loggedInEmployee.employeeCode} — ${loggedInEmployee.fullName}`
+                    ? `Auto-selected from logged-in user: ${loggedInEmployee.employeeCode}`
                     : 'No Employee record linked to current user; creator User ID will still be recorded.')
                   : (requirement?.employeeCode
-                    ? `Created by Employee: ${requirement.employeeCode}${requirement.employeeName ? ` — ${requirement.employeeName}` : ''}`
+                    ? `Created by Employee: ${requirement.employeeCode}`
                     : 'Creator Employee: Not Available')
               }
             >
@@ -1916,12 +1916,12 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                 <option value="">-- Unassigned --</option>
                 {loggedInEmployee && !employees.some((emp) => String(emp._id) === String(loggedInEmployee._id)) && (
                   <option value={loggedInEmployee._id}>
-                    {loggedInEmployee.employeeCode} — {loggedInEmployee.fullName}
+                    {loggedInEmployee.employeeCode}
                   </option>
                 )}
                 {employees.map((emp) => (
                   <option key={emp._id} value={emp._id}>
-                    {emp.employeeCode ? `${emp.employeeCode} — ${emp.fullName}` : emp.fullName}
+                    {emp.employeeCode || '—'}
                   </option>
                 ))}
               </Select>

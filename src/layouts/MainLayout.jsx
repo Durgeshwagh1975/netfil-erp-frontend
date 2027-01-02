@@ -951,7 +951,7 @@ return (
         <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
           <div className="flex items-center min-w-0">
             <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-xs shrink-0">
-              {user?.username?.charAt(0).toUpperCase() || 'A'}
+              {user?.employee?.employeeCode ? user.employee.employeeCode.slice(0, 2).toUpperCase() : (user?.username?.charAt(0).toUpperCase() || 'A')}
             </div>
             <div
               className={`
@@ -959,8 +959,8 @@ return (
                   ${collapsed && !isMobile ? 'opacity-0' : 'opacity-100'}
                 `}
             >
-              <div className="text-xs font-semibold text-white truncate">
-                {user?.employee?.fullName || user?.username || 'Admin'}
+              <div className="text-xs font-semibold text-white truncate font-mono">
+                {user?.employee?.employeeCode || user?.username || 'Admin'}
               </div>
               <div className="text-[10px] text-slate-400 truncate">NETFIL Workspace</div>
             </div>
@@ -1052,11 +1052,11 @@ return (
               className="flex items-center gap-2 p-1 rounded-lg hover:bg-slate-100 transition-all border border-transparent hover:border-slate-200 cursor-pointer"
             >
               <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-semibold flex items-center justify-center text-xs shadow-2xs">
-                {user?.employee?.fullName?.charAt(0).toUpperCase() || user?.username?.charAt(0).toUpperCase() || 'A'}
+                {user?.employee?.employeeCode ? user.employee.employeeCode.slice(0, 2).toUpperCase() : (user?.username?.charAt(0).toUpperCase() || 'A')}
               </div>
               <div className="hidden sm:flex flex-col text-left leading-tight">
-                <span className="font-semibold text-xs text-slate-900">
-                  {user?.employee?.fullName || user?.username || 'Admin User'}
+                <span className="font-semibold text-xs text-slate-900 font-mono">
+                  {user?.employee?.employeeCode || user?.username || 'Admin User'}
                 </span>
                 <span className="text-[10.5px] text-slate-500">
                   {user?.roles && user.roles.length > 0
@@ -1071,8 +1071,8 @@ return (
             {userMenuOpen && (
               <div className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 animate-fadeIn p-1.5 text-xs">
                 <div className="px-3 py-2 border-b border-slate-100 mb-1">
-                  <p className="font-semibold text-slate-900">{user?.employee?.fullName || user?.username}</p>
-                  <p className="text-[11px] text-slate-500 truncate">{user?.employee?.email || 'admin@netfil-erp.local'}</p>
+                  <p className="font-semibold text-slate-900 font-mono">{user?.employee?.employeeCode || user?.username}</p>
+                  <p className="text-[11px] text-slate-500 truncate">NETFIL ERP Account</p>
                 </div>
                 <button
                   onClick={() => { setUserMenuOpen(false); navigate('/users'); }}

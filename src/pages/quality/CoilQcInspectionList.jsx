@@ -174,7 +174,7 @@ const CoilQcInspectionList = ({ initialType = 'COIL_TEST_CERTIFICATE' }) => {
       render: (_, row) => (
         <div className="text-xs">
           <div className="font-medium text-slate-800">
-            {row.specSubmittedBy?.fullName || row.specSubmittedBy?.username || '—'}
+            {row.specSubmittedBy?.employee?.employeeCode || row.specSubmittedBy?.employeeCode || '—'}
           </div>
           <div className="text-[11px] text-slate-500">
             {row.specSubmittedAt ? formatCertDateDisplay(row.specSubmittedAt) : '—'}

@@ -2868,7 +2868,7 @@ const QuotationFormModal = ({
                   <option value="">Select Sales Person</option>
                   {salesPersons.map((emp) => (
                     <option key={emp._id} value={emp._id}>
-                      {emp.fullName} ({emp.employeeCode})
+                      {emp.employeeCode}
                     </option>
                   ))}
                 </Select>

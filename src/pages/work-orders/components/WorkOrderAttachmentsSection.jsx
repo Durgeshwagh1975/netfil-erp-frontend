@@ -365,7 +365,7 @@ const WorkOrderAttachmentsSection = ({
                             <span>•</span>
                             <span className="flex items-center gap-1">
                               <User size={11} />
-                              {attachment.uploadedBy.fullName || attachment.uploadedBy.username}
+                              {attachment.uploadedBy.employee?.employeeCode || attachment.uploadedBy.employeeCode || 'System'}
                             </span>
                           </>
                         )}
@@ -517,7 +517,7 @@ const WorkOrderAttachmentsSection = ({
                                 <span className="font-mono text-slate-800">{ver.originalName}</span>
                                 <span className="text-slate-400 ml-2">({formatFileSize(ver.fileSize)})</span>
                                 <div className="text-[10.5px] text-slate-500 mt-0.5">
-                                  Uploaded on {formatDateTime(ver.uploadedAt)} by {ver.uploadedBy?.fullName || ver.uploadedBy?.username || 'User'}
+                                  Uploaded on {formatDateTime(ver.uploadedAt)} by {ver.uploadedBy?.employee?.employeeCode || ver.uploadedBy?.employeeCode || 'System'}
                                   {ver.changeSummary && (
                                     <span className="italic ml-2 text-slate-600 font-medium">
                                       — Note: {ver.changeSummary}

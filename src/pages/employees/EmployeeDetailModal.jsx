@@ -79,16 +79,13 @@ const EmployeeDetailModal = ({ employee, isOpen, onClose, onEdit, canEdit }) => 
         {/* Section 1: Employee Summary */}
         <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-slate-200">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center shrink-0">
-              {getInitials(employee.fullName)}
+            <div className="w-10 h-10 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono text-xs font-semibold flex items-center justify-center shrink-0">
+              {employee.employeeCode ? employee.employeeCode.slice(0, 3).toUpperCase() : 'EMP'}
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
-                {employee.fullName || '—'}
+              <h2 className="text-sm font-mono font-semibold text-slate-900 truncate">
+                {employee.employeeCode || '—'}
               </h2>
-              <p className="text-xs text-slate-500 truncate">
-                {employee.designation || '—'}
-              </p>
             </div>
           </div>
           <div className="shrink-0">
@@ -115,49 +112,9 @@ const EmployeeDetailModal = ({ employee, isOpen, onClose, onEdit, canEdit }) => 
           </div>
 
           <div>
-            <div className="text-slate-500 font-medium">Designation</div>
-            <div className="font-medium text-slate-900 mt-0.5">
-              {employee.designation || '—'}
-            </div>
-          </div>
-
-          <div>
             <div className="text-slate-500 font-medium">Joining Date</div>
             <div className="font-medium text-slate-900 mt-0.5">
               {formatDate(employee.joiningDate)}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-slate-500 font-medium">Email Address</div>
-            <div className="font-medium text-slate-900 mt-0.5 truncate">
-              {employee.email ? (
-                <a
-                  href={`mailto:${employee.email}`}
-                  className="text-blue-600 hover:underline"
-                  title={employee.email}
-                >
-                  {employee.email}
-                </a>
-              ) : (
-                '—'
-              )}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-slate-500 font-medium">Mobile Number</div>
-            <div className="font-medium text-slate-900 mt-0.5">
-              {employee.mobile ? (
-                <a
-                  href={`tel:${employee.mobile}`}
-                  className="hover:underline"
-                >
-                  {employee.mobile}
-                </a>
-              ) : (
-                '—'
-              )}
             </div>
           </div>
         </div>
@@ -174,10 +131,10 @@ const EmployeeDetailModal = ({ employee, isOpen, onClose, onEdit, canEdit }) => 
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FileText size={16} className="text-red-600 shrink-0" />
                   <span
-                    className="text-xs font-medium text-slate-900 truncate"
-                    title={employee.employeeDocument.fileName || 'employee_document.pdf'}
+                    className="text-xs font-medium text-slate-900 truncate font-mono"
+                    title={`${employee.employeeCode || 'EMP'}_document.pdf`}
                   >
-                    {employee.employeeDocument.fileName || 'employee_document.pdf'}
+                    {`${employee.employeeCode || 'EMP'}_document.pdf`}
                   </span>
                   {employee.employeeDocument.fileSize ? (
                     <span className="text-xs text-slate-400 font-mono shrink-0">

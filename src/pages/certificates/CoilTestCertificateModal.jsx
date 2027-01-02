@@ -698,12 +698,12 @@ const CoilTestCertificateModal = ({
                 <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
                   {activeRequest.specSubmittedAt && (
                     <span>
-                      Sent to QC by <strong>{activeRequest.specSubmittedBy?.fullName || activeRequest.specSubmittedBy?.username || 'Certificate Team'}</strong> ({formatCertDateDisplay(activeRequest.specSubmittedAt)})
+                      Sent to QC by <strong>{activeRequest.specSubmittedBy?.employee?.employeeCode || activeRequest.specSubmittedBy?.employeeCode || 'Certificate Team'}</strong> ({formatCertDateDisplay(activeRequest.specSubmittedAt)})
                     </span>
                   )}
                   {activeRequest.qcSubmittedAt && (
                     <span>
-                      • QC Completed by <strong>{activeRequest.qcSubmittedBy?.fullName || activeRequest.qcSubmittedBy?.username || 'QC'}</strong> ({formatCertDateDisplay(activeRequest.qcSubmittedAt)})
+                      • QC Completed by <strong>{activeRequest.qcSubmittedBy?.employee?.employeeCode || activeRequest.qcSubmittedBy?.employeeCode || 'QC'}</strong> ({formatCertDateDisplay(activeRequest.qcSubmittedAt)})
                     </span>
                   )}
                 </div>
@@ -714,7 +714,7 @@ const CoilTestCertificateModal = ({
           {!isReissue && workflowStatus === 'RETURNED_FOR_CORRECTION' && activeRequest?.returnReason && (
             <Alert
               type="warning"
-              message={`Returned by QC (${activeRequest.returnedBy?.fullName || activeRequest.returnedBy?.username || 'QC'}): ${activeRequest.returnReason}. Revise specifications below and click Send to QC.`}
+              message={`Returned by QC (${activeRequest.returnedBy?.employee?.employeeCode || activeRequest.returnedBy?.employeeCode || 'QC'}): ${activeRequest.returnReason}. Revise specifications below and click Send to QC.`}
             />
           )}
 
@@ -1089,7 +1089,7 @@ const CoilTestCertificateModal = ({
                   onChange={(e) => setPreparedBy(e.target.value)}
                   disabled={isReviewMode}
                   readOnly={isReviewMode}
-                  placeholder="Engineer / Spec author"
+                  placeholder="Employee Code (e.g. EMP001)"
                 />
               </FormField>
               <FormField label="Checked By (Optional)">
@@ -1098,7 +1098,7 @@ const CoilTestCertificateModal = ({
                   onChange={(e) => setCheckedBy(e.target.value)}
                   disabled={isReviewMode}
                   readOnly={isReviewMode}
-                  placeholder="QC / Checker name"
+                  placeholder="Employee Code (e.g. EMP001)"
                 />
               </FormField>
               <FormField label="Approved By (Optional)">
@@ -1107,7 +1107,7 @@ const CoilTestCertificateModal = ({
                   onChange={(e) => setApprovedBy(e.target.value)}
                   disabled={isReviewMode}
                   readOnly={isReviewMode}
-                  placeholder="Approver name"
+                  placeholder="Employee Code (e.g. EMP001)"
                 />
               </FormField>
             </div>

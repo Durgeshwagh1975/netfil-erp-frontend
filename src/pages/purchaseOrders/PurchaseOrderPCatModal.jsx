@@ -465,7 +465,7 @@ const PurchaseOrderPCatModal = ({ purchaseOrder, isOpen, onClose }) => {
                     {documents.map((doc) => {
                       const typeInfo = getFileTypeDetails(doc.fileFormat);
                       const TypeIcon = typeInfo.icon;
-                      const uploaderName = doc.uploadedBy?.fullName || doc.uploadedBy?.username || 'User';
+                      const uploaderName = doc.uploadedBy?.employee?.employeeCode || doc.uploadedBy?.employeeCode || 'System';
 
                       return (
                         <tr key={doc._id} className="hover:bg-slate-50/80 transition-colors">

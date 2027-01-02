@@ -394,17 +394,17 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
               </div>
               <div className="text-[11.5px] text-slate-600 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                 <span>
-                  Submitted to QC by <strong>{reqDoc.specSubmittedBy?.fullName || reqDoc.specSubmittedBy?.username || 'Certificate Team'}</strong>
+                  Submitted to QC by <strong>{reqDoc.specSubmittedBy?.employee?.employeeCode || reqDoc.specSubmittedBy?.employeeCode || 'Certificate Team'}</strong>
                   {reqDoc.specSubmittedAt ? ` on ${formatCertDateDisplay(reqDoc.specSubmittedAt)}` : ''}
                 </span>
                 {reqDoc.qcStartedBy && (
                   <span>
-                    • Claimed by <strong>{reqDoc.qcStartedBy?.fullName || reqDoc.qcStartedBy?.username}</strong>
+                    • Claimed by <strong>{reqDoc.qcStartedBy?.employee?.employeeCode || reqDoc.qcStartedBy?.employeeCode || 'QC'}</strong>
                   </span>
                 )}
                 {reqDoc.qcSubmittedBy && (
                   <span>
-                    • QC Submitted by <strong>{reqDoc.qcSubmittedBy?.fullName || reqDoc.qcSubmittedBy?.username}</strong>
+                    • QC Submitted by <strong>{reqDoc.qcSubmittedBy?.employee?.employeeCode || reqDoc.qcSubmittedBy?.employeeCode || 'QC'}</strong>
                     {reqDoc.qcSubmittedAt ? ` on ${formatCertDateDisplay(reqDoc.qcSubmittedAt)}` : ''}
                   </span>
                 )}
@@ -422,7 +422,7 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
           {reqDoc.returnReason && (
             <Alert
               type="warning"
-              message={`Returned Reason (${reqDoc.returnedBy?.fullName || reqDoc.returnedBy?.username || 'QC'}): ${reqDoc.returnReason}`}
+              message={`Returned Reason (${reqDoc.returnedBy?.employee?.employeeCode || reqDoc.returnedBy?.employeeCode || 'QC'}): ${reqDoc.returnReason}`}
             />
           )}
 
@@ -896,7 +896,7 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
                       {h.reason && <span className="text-amber-700 ml-1">— "{h.reason}"</span>}
                     </div>
                     <div className="text-slate-500">
-                      {h.performedByName || 'User'} • {formatCertDateDisplay(h.performedAt)}
+                      {h.performedBy?.employee?.employeeCode || h.performedBy?.employeeCode || (/^EMP\d+/i.test(String(h.performedByName || '').trim()) ? h.performedByName : 'System')} • {formatCertDateDisplay(h.performedAt)}
                     </div>
                   </div>
                 ))}

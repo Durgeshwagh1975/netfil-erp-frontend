@@ -351,7 +351,7 @@ const MaterialTraceability = () => {
             <div className="text-right text-xs text-slate-500">
               <div>Created By (Emp Code)</div>
               <div className="font-mono font-bold text-slate-900">
-                {audit.createdByEmployeeCode || audit.createdByName || 'System'}
+                {audit.createdByEmployeeCode || 'System'}
               </div>
             </div>
           </div>
@@ -586,13 +586,13 @@ const MaterialTraceability = () => {
                 <InfoCell label="Created Date" value={formatDateTime(audit.createdAt)} />
                 <InfoCell
                   label="Created By (Employee Code)"
-                  value={audit.createdByEmployeeCode || audit.createdByName || 'System'}
+                  value={audit.createdByEmployeeCode || 'System'}
                   mono
                 />
                 <InfoCell label="Updated Date" value={formatDateTime(audit.updatedAt)} />
                 <InfoCell
                   label="Updated By (Employee Code)"
-                  value={audit.updatedByEmployeeCode || audit.updatedByName || 'System'}
+                  value={audit.updatedByEmployeeCode || 'System'}
                   mono
                 />
               </div>

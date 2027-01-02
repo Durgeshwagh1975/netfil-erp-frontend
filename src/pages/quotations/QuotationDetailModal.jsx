@@ -1132,7 +1132,7 @@ return (
                 Requirement Ref: <strong className="font-mono">{quotation.requirement?.requirementNo || '—'}</strong>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--gray-600)', marginTop: '4px' }}>
-                Sales Person: {quotation.salesPerson?.fullName || '—'}
+                Sales Person: <span className="font-mono font-medium">{quotation.salesPerson?.employeeCode || '—'}</span>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--gray-600)', marginTop: '4px' }}>
                 Valid Till: {formatDate(displayQuotation.validTill)}

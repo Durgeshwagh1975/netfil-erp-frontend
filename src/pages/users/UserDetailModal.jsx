@@ -45,7 +45,7 @@ const UserDetailModal = ({ user, isOpen, onClose }) => {
             {user.username}
           </h2>
           <div className="flex items-center gap-2 mt-1 text-xs">
-            <span className="text-slate-500 font-medium">{user.employee?.fullName || 'Unlinked Account'}</span>
+            <span className="text-slate-500 font-medium font-mono">{user.employee?.employeeCode || 'Unlinked Account'}</span>
             <span className="text-slate-300">•</span>
             <StatusBadge status={user.isActive ? 'active' : 'inactive'} label={user.isActive ? 'Active' : 'Inactive'} />
           </div>
@@ -57,13 +57,12 @@ const UserDetailModal = ({ user, isOpen, onClose }) => {
           <div className="text-slate-400 font-medium mb-1">Linked Employee</div>
           {user.employee ? (
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs">
-                {user.employee.fullName?.charAt(0).toUpperCase()}
+              <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs">
+                {user.employee.employeeCode ? user.employee.employeeCode.slice(0, 2).toUpperCase() : 'EM'}
               </div>
               <div>
-                <div className="font-semibold text-slate-900">{user.employee.fullName}</div>
-                <div className="font-mono text-[11px] text-slate-500">
-                  {user.employee.employeeCode} {user.employee.designation ? `— ${user.employee.designation}` : ''}
+                <div className="font-mono font-semibold text-slate-900">
+                  {user.employee.employeeCode || '—'}
                 </div>
               </div>
             </div>

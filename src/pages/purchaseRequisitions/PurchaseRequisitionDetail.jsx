@@ -293,7 +293,7 @@ const PurchaseRequisitionDetail = () => {
             <User size={14} className="text-blue-600" /> Requested By & Department
           </div>
           <div className="font-semibold text-sm text-slate-900">
-            {pr.requestedBy || pr.requestingEmployee?.fullName || pr.requestingEmployee?.employeeCode || '—'}
+            {pr.requestedBy || pr.requestingEmployee?.employeeCode || '—'}
           </div>
           <div className="text-xs text-slate-500">
             Dept: <span className="font-medium text-slate-800">{pr.department?.departmentName || '—'}</span>

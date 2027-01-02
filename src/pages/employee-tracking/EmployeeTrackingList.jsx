@@ -130,9 +130,6 @@ const EmployeeTrackingList = () => {
     if (row?.employeeCode) {
       params.set('employeeCode', String(row.employeeCode));
     }
-    if (row?.employeeName) {
-      params.set('employeeName', String(row.employeeName));
-    }
     if (status && status !== 'all') {
       params.set('status', status);
     }
@@ -146,12 +143,6 @@ const EmployeeTrackingList = () => {
   };
 
   const columns = [
-    {
-      key: 'employeeName',
-      header: 'Employee Name',
-      minWidth: '175px',
-      render: (val) => <span className="font-semibold text-slate-900">{val || 'Not Available'}</span>,
-    },
     {
       key: 'employeeCode',
       header: 'Employee Code',
@@ -345,10 +336,10 @@ const EmployeeTrackingList = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-          {/* Search by Employee Code or Name */}
+          {/* Search by Employee Code */}
           <div className="lg:col-span-2">
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Search Employee Code / Name
+              Search Employee Code
             </label>
             <div className="relative">
               <Search size={15} className="absolute left-2.5 top-2 text-slate-400" />
@@ -359,7 +350,7 @@ const EmployeeTrackingList = () => {
                 onChange={(e) => {
                   setSearch(e.target.value);
                 }}
-                placeholder="Search EMP code or name..."
+                placeholder="Search EMP code..."
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -380,7 +371,7 @@ const EmployeeTrackingList = () => {
               <option value="">All Employees</option>
               {employeeOptions.map((emp) => (
                 <option key={emp._id} value={emp._id}>
-                  {emp.employeeCode} — {emp.fullName}
+                  {emp.employeeCode || '—'}
                 </option>
               ))}
               <option value="unattributed">Not Available (Historical)</option>
@@ -463,7 +454,6 @@ const EmployeeTrackingList = () => {
               <option value="wonEnquiries">Won Enquiries</option>
               <option value="completedEnquiries">Completed Enquiries</option>
               <option value="employeeCode">Employee Code</option>
-              <option value="employeeName">Employee Name</option>
             </select>
             <select
               name="trackingSortOrder"

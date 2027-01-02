@@ -466,7 +466,7 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                   <div>
                     <div style={{ color: 'var(--neutral-500)' }}>Sales Person</div>
                     <strong style={{ color: 'var(--neutral-900)' }} className="font-mono">
-                      {salesOrder.salesPerson?.employeeCode || salesOrder.salesPerson?.fullName || 'Unassigned'}
+                      {salesOrder.salesPerson?.employeeCode || 'Unassigned'}
                     </strong>
                   </div>
                 </div>

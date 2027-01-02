@@ -322,7 +322,7 @@ const OrderBOMDetailModal = ({ isOpen, orderBOMId, onClose, onOrderBOMUpdated })
                   <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '4px', borderBottom: '1px solid var(--neutral-100)' }}>
                     <span style={{ color: 'var(--neutral-500)' }}>Store Sent:</span>
                     <span style={{ fontWeight: 600 }}>
-                      {orderBOM.storeSentAt ? `${new Date(orderBOM.storeSentAt).toLocaleString('en-GB')} (${orderBOM.storeSentBy?.username || 'User'})` : 'Pending'}
+                      {orderBOM.storeSentAt ? `${new Date(orderBOM.storeSentAt).toLocaleString('en-GB')} (${orderBOM.storeSentBy?.employee?.employeeCode || orderBOM.storeSentBy?.employeeCode || '—'})` : 'Pending'}
                     </span>
                   </div>
 
@@ -336,7 +336,7 @@ const OrderBOMDetailModal = ({ isOpen, orderBOMId, onClose, onOrderBOMUpdated })
                   <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '4px', borderBottom: '1px solid var(--neutral-100)' }}>
                     <span style={{ color: 'var(--neutral-500)' }}>Factory Sent:</span>
                     <span style={{ fontWeight: 600 }}>
-                      {orderBOM.factorySentAt ? `${new Date(orderBOM.factorySentAt).toLocaleString('en-GB')} (${orderBOM.factorySentBy?.username || 'User'})` : 'Pending'}
+                      {orderBOM.factorySentAt ? `${new Date(orderBOM.factorySentAt).toLocaleString('en-GB')} (${orderBOM.factorySentBy?.employee?.employeeCode || orderBOM.factorySentBy?.employeeCode || '—'})` : 'Pending'}
                     </span>
                   </div>
 

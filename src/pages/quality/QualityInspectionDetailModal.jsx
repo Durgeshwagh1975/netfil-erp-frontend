@@ -204,7 +204,7 @@ const QualityInspectionDetailModal = ({ isOpen, inspectionId, onClose, onUpdated
           </div>
           <div>
             <span className="font-semibold text-slate-800">Inspector:</span>{' '}
-            {inspection.inspector?.username || 'Quality QA Lead'}
+            {inspection.inspector?.employee?.employeeCode || inspection.inspector?.employeeCode || '—'}
           </div>
         </div>
 

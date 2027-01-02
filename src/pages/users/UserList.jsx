@@ -70,14 +70,12 @@ const UserList = () => {
       const term = searchTerm.toLowerCase();
       const uname = (u.username || '').toLowerCase();
       const empCode = (u.employee?.employeeCode || '').toLowerCase();
-      const empName = (u.employee?.fullName || '').toLowerCase();
       const rolesNames = (u.roles || []).map((r) => (typeof r === 'string' ? r : r?.roleName || '')).join(' ').toLowerCase();
       const legacyRole = (u.role?.roleName || '').toLowerCase();
 
       return (
         uname.includes(term) ||
         empCode.includes(term) ||
-        empName.includes(term) ||
         rolesNames.includes(term) ||
         legacyRole.includes(term)
       );
@@ -149,10 +147,9 @@ const UserList = () => {
       width: '220px',
       render: (emp) => (
         emp ? (
-          <div>
-            <strong style={{ color: 'var(--neutral-900)' }}>{emp.fullName}</strong>
-            <div className="font-mono text-muted" style={{ fontSize: '11.5px' }}>{emp.employeeCode}</div>
-          </div>
+          <span className="font-mono" style={{ fontWeight: 600, color: 'var(--primary-700)' }}>
+            {emp.employeeCode || '—'}
+          </span>
         ) : (
           <span className="text-muted">Unlinked</span>
         )
@@ -304,7 +301,7 @@ const UserList = () => {
           <div className="relative flex-1 min-w-[220px]">
             <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <Input className="pl-8"
-              placeholder="Search by username, employee code, name, or role..."
+              placeholder="Search by username, employee code, or role..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />

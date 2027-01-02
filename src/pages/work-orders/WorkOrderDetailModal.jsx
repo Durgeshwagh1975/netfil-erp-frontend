@@ -546,9 +546,11 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                           </div>
                           <div>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>6. Marketing Executive:</span>
-                            <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms?.marketingPerson?.name || '—'}
-                              {workOrder.commercialTerms?.marketingPerson?.contactNumber ? ` (${workOrder.commercialTerms.marketingPerson.contactNumber})` : ''}
+                            <div style={{ fontWeight: 600, color: '#1e293b' }} className="font-mono">
+                              {workOrder.salesOrder?.salesPerson?.employeeCode ||
+                                (/^EMP\d+[A-Z0-9-]*$/i.test(String(workOrder.commercialTerms?.marketingPerson?.name || '').trim())
+                                  ? String(workOrder.commercialTerms.marketingPerson.name).trim().toUpperCase()
+                                  : '—')}
                             </div>
                           </div>
                           <div style={{ gridColumn: '1 / -1' }}>
@@ -1148,7 +1150,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                             </span>
                           </div>
                           <div style={{ color: 'var(--neutral-700)', marginTop: '2px' }}>
-                            By <strong>{h.performedBy?.username || 'User'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
+                            By <strong className="font-mono">{h.performedBy?.employee?.employeeCode || h.performedBy?.employeeCode || 'System'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
                           </div>
                         </div>
                       ))

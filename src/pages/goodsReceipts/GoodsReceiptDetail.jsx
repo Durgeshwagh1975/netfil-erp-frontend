@@ -379,7 +379,7 @@ const GoodsReceiptDetail = () => {
           <div className="p-3 bg-emerald-50/60 rounded-lg border border-emerald-200">
             <span className="text-emerald-800 block text-[11px] font-semibold">Posted By:</span>
             <span className="font-bold text-emerald-900">
-              {grn.postedBy ? (grn.postedBy.fullName || grn.postedBy.username) : 'Not Posted Yet'}
+              {grn.postedBy ? (grn.postedBy.employee?.employeeCode || grn.postedBy.employeeCode || '—') : 'Not Posted Yet'}
             </span>
             <span className="text-[11px] text-emerald-700 block font-mono">
               {grn.postedAt ? new Date(grn.postedAt).toLocaleString('en-GB') : '—'}

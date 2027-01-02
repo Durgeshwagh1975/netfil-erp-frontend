@@ -65,7 +65,7 @@ const EmployeeSalesOrdersModal = ({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title={`Linked Sales Orders — ${employee.employeeName || 'Employee'} (${employee.employeeCode || 'N/A'})`}
+        title={`Linked Sales Orders — ${employee.employeeCode || 'N/A'}`}
         size="xl"
         footer={
           <div className="flex justify-end gap-2">

@@ -766,7 +766,7 @@ const RequirementDetailModal = ({
             <div>
               <span style={{ color: 'var(--neutral-500)' }}>Sales Person: </span>
               <strong style={{ color: 'var(--neutral-900)' }} className="font-mono">
-                {salesPerson ? (salesPerson.employeeCode || salesPerson.fullName) : 'Unassigned'}
+                {salesPerson ? (salesPerson.employeeCode || 'Unassigned') : 'Unassigned'}
               </strong>
             </div>
 
