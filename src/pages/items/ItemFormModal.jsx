@@ -1170,10 +1170,10 @@ const ItemFormModal = ({
     const effConstruction = (filterType || formData.constructionType || formData.filterType || '').toUpperCase().trim();
     const isFlange = effConstruction === 'FLANGE';
     const isBox = effConstruction === 'BOX';
-    const isCartridge = effConstruction === 'CARTRIDGE';
-    const isCombination = effConstruction === 'COMBINATION';
+    const effIsCartridge = selectedFilterType === 'CARTRIDGE';
+    const effIsCombination = selectedFilterType === 'COMBINATION';
 
-    if (isCartridge) {
+    if (effIsCartridge) {
       let validationError = '';
       if (hasOD && hasID && rawID >= rawOD) {
         validationError = 'Inner Diameter / Core Diameter must be less than Outer Diameter.';
@@ -1270,9 +1270,9 @@ const ItemFormModal = ({
       isFlange,
       isBox,
       isCartridge: false,
-      isCombination,
+      isCombination: effIsCombination,
     };
-  }, [formData.filterLength, formData.filterWidth, formData.filterDepth, formData.outerDiameter, formData.innerDiameter, filterType, formData.constructionType, formData.filterType]);
+  }, [selectedFilterType, formData.filterLength, formData.filterWidth, formData.filterDepth, formData.outerDiameter, formData.innerDiameter, filterType, formData.constructionType, formData.filterType]);
 
   // Alias for backwards compatibility
   const calculatedOverallDimensions = calculatedInnerDimensions;
@@ -2616,14 +2616,22 @@ const ItemFormModal = ({
         const specId = spec._id;
         const code = (spec.specificationCode || '').toUpperCase().trim();
         const name = (spec.specificationName || '').toUpperCase().trim();
+        const activePrimaryCombo = isCombination
+          ? (combinationComputed.stages[combinationComputed.primaryIndex] || combinationComputed.stages[0])
+          : null;
 
         let autoVal = null;
-        if (code === 'SPEC-LENGTH-01' || name === 'LENGTH') autoVal = formData.filterLength;
-        else if (code === 'SPEC-WIDTH-01' || name === 'WIDTH') autoVal = formData.filterWidth;
-        else if (code === 'DEPTH' || name === 'DEPTH') autoVal = formData.filterDepth;
-        else if (code === 'CFM' || name === 'CFM' || name.includes('AIRFLOW')) autoVal = calculatedCfm;
-        else if (code === 'FILTER GRADE' || name.includes('FILTER GRADE') || name === 'GRADE') {
-          const fg = filterGrades.find(f => String(f._id) === String(formData.filterGrade));
+        if (code === 'SPEC-LENGTH-01' || name === 'LENGTH') {
+          autoVal = isCombination ? (activePrimaryCombo?.outerLength ?? '') : formData.filterLength;
+        } else if (code === 'SPEC-WIDTH-01' || name === 'WIDTH') {
+          autoVal = isCombination ? (activePrimaryCombo?.outerWidth ?? '') : (isCartridge ? '' : formData.filterWidth);
+        } else if (code === 'DEPTH' || name === 'DEPTH') {
+          autoVal = isCombination ? (activePrimaryCombo?.outerDepth ?? '') : (isCartridge ? '' : formData.filterDepth);
+        } else if (code === 'CFM' || name === 'CFM' || name.includes('AIRFLOW')) {
+          autoVal = isCombination ? (activePrimaryCombo?.cfm ?? '') : calculatedCfm;
+        } else if (code === 'FILTER GRADE' || name.includes('FILTER GRADE') || name === 'GRADE') {
+          const targetGradeId = isCombination ? activePrimaryCombo?.filterGrade : formData.filterGrade;
+          const fg = filterGrades.find((f) => String(f._id) === String(targetGradeId));
           autoVal = fg ? fg.filterGrade : '';
         }
         else if (code.includes('TEMP') || name.includes('TEMPERATURE') || name.includes('OPERATING TEMP')) {
@@ -2636,7 +2644,9 @@ const ItemFormModal = ({
           autoVal = formData.bonding || '';
         }
         else if (code.includes('BOX_CONST') || code.includes('OVERALL_BOX') || name.includes('BOX CONSTRUCTION') || name.includes('OVERALL BOX')) {
-          autoVal = calculatedOverallDimensions.summary !== '—' ? calculatedOverallDimensions.summary : '';
+          autoVal = isCombination
+            ? (combinationComputed.summaryOuter !== '—' ? combinationComputed.summaryOuter : '')
+            : (calculatedOverallDimensions.summary !== '—' ? calculatedOverallDimensions.summary : '');
         }
         else if (code === 'MOC' || code === 'SPEC_MOC' || code.includes('MOC') || name === 'MOC' || name.includes('MATERIAL OF CONSTRUCTION') || name.includes('CASING MATERIAL')) {
           autoVal = formData.moc || '';
@@ -2688,9 +2698,13 @@ const ItemFormModal = ({
     const multipartFormData = buildMultipartArg();
 
     if (isEditMode) {
+      const updatePayload = {
+        ...submitPayload,
+        ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+      };
       const updateArg = multipartFormData
         ? { id: item._id, formData: multipartFormData }
-        : { id: item._id, ...submitPayload };
+        : { id: item._id, ...updatePayload };
       const res = await updateItemMutation(updateArg).unwrap();
       savedItem = res.item || res;
     } else {
@@ -2882,6 +2896,9 @@ const ItemFormModal = ({
           : '',
         drawing: formData.productType === 'FILTER' && formData.drawing ? formData.drawing : null,
         drawingSnapshot: formData.productType === 'FILTER' ? formData.drawingSnapshot : null,
+        flangeType: (formData.productType === 'FILTER' && filterType === 'FLANGE')
+          ? (formData.flangeType || formData.drawing || null)
+          : null,
         outerDiameter: (formData.productType === 'FILTER' && isCartridge && formData.outerDiameter !== '') ? Number(formData.outerDiameter) : null,
         innerDiameter: (formData.productType === 'FILTER' && isCartridge && formData.innerDiameter !== '') ? Number(formData.innerDiameter) : null,
         outerLength: formData.productType === 'FILTER'
@@ -2994,11 +3011,16 @@ const ItemFormModal = ({
       const { effectiveSpecs, specificationsArray } = buildEffectiveSpecsSnapshot(effectiveTempRange, effectiveGasketMoc);
       pendingContext = { submitPayload, effectiveSpecs, specificationsArray };
 
-      // Duplicate Detection on Create flow (FILTER & RAW_ITEM only)
-      if (!isEditMode && (formData.productType === 'FILTER' || formData.productType === 'RAW_ITEM')) {
+      // Duplicate Detection on Create flow (FILTER & RAW_ITEM) and Update flow (FILTER with excludeItemId)
+      const shouldCheckDup =
+        (!isEditMode && (formData.productType === 'FILTER' || formData.productType === 'RAW_ITEM')) ||
+        (isEditMode && formData.productType === 'FILTER' && Boolean(item?._id));
+
+      if (shouldCheckDup) {
         const selectedUomObj = uoms.find((u) => String(u._id) === String(formData.inventoryUom));
         const dupRes = await (rawMaterialOnly ? checkDuplicateRawMaterialMutation : checkDuplicateItemMutation)({
           ...submitPayload,
+          ...(isEditMode && item?._id ? { excludeItemId: item._id } : {}),
           itemCategoryName: selectedCategoryObj?.categoryName || '',
           inventoryUomName: selectedUomObj?.uomCode || '',
           specifications: specificationsArray,
@@ -3019,7 +3041,13 @@ const ItemFormModal = ({
     } catch (err) {
       const concurrentDuplicates = err?.data?.duplicates || err?.response?.data?.duplicates;
       const errCode = err?.data?.code || err?.response?.data?.code;
-      if (!isEditMode && pendingContext && errCode === 'DUPLICATE_ITEM_CONFIGURATION' && Array.isArray(concurrentDuplicates) && concurrentDuplicates.length > 0) {
+      if (
+        (!isEditMode || formData.productType === 'FILTER') &&
+        pendingContext &&
+        errCode === 'DUPLICATE_ITEM_CONFIGURATION' &&
+        Array.isArray(concurrentDuplicates) &&
+        concurrentDuplicates.length > 0
+      ) {
         setDuplicateCheckState({
           open: true,
           duplicates: concurrentDuplicates,
@@ -4279,6 +4307,7 @@ const ItemFormModal = ({
                             ...prev,
                             drawing: drawingId || '',
                             drawingSnapshot: drawingSnapshot || null,
+                            flangeType: filterType === 'FLANGE' ? (drawingId || '') : '',
                           }));
                         }}
                         disabled={submitting || loadingData}
@@ -4372,6 +4401,7 @@ const ItemFormModal = ({
                               ...prev,
                               drawing: drawingId || '',
                               drawingSnapshot: drawingSnapshot || null,
+                              flangeType: filterType === 'FLANGE' ? (drawingId || '') : '',
                             }));
                           }}
                           disabled={submitting || loadingData}
@@ -5577,6 +5607,7 @@ const ItemFormModal = ({
         isOpen={duplicateCheckState.open}
         duplicates={duplicateCheckState.duplicates}
         incomingSummary={duplicateCheckState.incomingSummary}
+        isEditMode={isEditMode}
         submitting={submitting}
         onConfirm={handleConfirmDuplicateCreate}
         onCancel={handleCancelDuplicateCreate}

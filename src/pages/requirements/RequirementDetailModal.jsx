@@ -532,61 +532,93 @@ const RequirementDetailModal = ({
                             </div>
 
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px' }}>
-                              {/* Subsection A */}
-                              <div style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
-                                <span style={{ color: 'var(--neutral-500)', fontSize: '11px', display: 'block', fontWeight: 600 }}>A. Original Filter Dimensions (Item Master)</span>
-                                <strong style={{ color: 'var(--neutral-900)', fontSize: '13px' }}>
-                                  {origL} × {origW} × {origD} mm
-                                </strong>
-                                <span style={{ fontSize: '10.5px', color: 'var(--neutral-500)', display: 'block', marginTop: '2px' }}>
-                                  Face Velocity: {fpm} FPM
-                                </span>
-                              </div>
-
-                              {/* Subsection B */}
-                              <div style={{ backgroundColor: constTypeStr === 'FLANGE' ? '#eff6ff' : '#faf5ff', padding: '8px 10px', borderRadius: '4px', border: constTypeStr === 'FLANGE' ? '1px solid #bfdbfe' : '1px solid #e9d5ff' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                  <span style={{ color: constTypeStr === 'FLANGE' ? '#1e40af' : '#6b21a8', fontSize: '11px', fontWeight: 600 }}>B. Calculated Inner Core</span>
-                                  {constTypeStr === 'FLANGE' ? (
-                                    <span style={{ fontSize: '10px', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '3px' }}>−60 mm Flange</span>
-                                  ) : (
-                                    <span style={{ fontSize: '10px', color: '#6d28d9', backgroundColor: '#f3e8ff', padding: '1px 6px', borderRadius: '3px' }}>Inner = Outer</span>
-                                  )}
-                                </div>
-                                <strong style={{ color: constTypeStr === 'FLANGE' ? '#1e3a8a' : '#581c87', fontSize: '13px', display: 'block', marginTop: '2px' }}>
-                                  {innerL} × {innerW} × {innerD} mm
-                                </strong>
-                                {reqItem.dimensions?.cfm ? (
-                                  <span style={{ fontSize: '11px', color: '#047857', fontWeight: 700, display: 'block', marginTop: '2px' }}>
-                                    Airflow: {reqItem.dimensions.cfm} CFM
+                              {(['DIN', 'LUG'].includes(constTypeStr) || reqItem.dimensions?.filterType === 'CARTRIDGE' || reqItem.dimensions?.outerDiameter) ? (
+                                <div style={{ gridColumn: 'span 2', backgroundColor: '#faf5ff', padding: '10px 12px', borderRadius: '6px', border: '1px solid #d8b4fe' }}>
+                                  <span style={{ color: '#6b21a8', fontSize: '11px', fontWeight: 700, display: 'block' }}>
+                                    Cartridge Cylindrical Size ({constTypeStr} Construction)
                                   </span>
-                                ) : null}
-                              </div>
-
-                              {/* Subsection C */}
-                              <div style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
-                                {constTypeStr === 'FLANGE' ? (
-                                  <>
-                                    <span style={{ color: 'var(--primary-700)', fontSize: '11px', display: 'block', fontWeight: 600 }}>C. Overall Flange Dimensions (Enquiry)</span>
-                                    <strong style={{ color: 'var(--primary-800)', fontSize: '13px' }}>
-                                      {ofl} × {ofb} × {ofd} mm
-                                    </strong>
-                                    <span style={{ fontSize: '10px', color: '#3b82f6', display: 'block', marginTop: '2px' }}>
-                                      Outer flange mounting size
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span style={{ color: 'var(--neutral-600)', fontSize: '11px', display: 'block', fontWeight: 600 }}>C. Overall Dimensions (BOX)</span>
+                                  <strong style={{ color: '#3b0764', fontSize: '13.5px', display: 'block', marginTop: '3px' }}>
+                                    OD {reqItem.dimensions?.outerDiameter ?? itemObj?.outerDiameter ?? '—'} × ID {reqItem.dimensions?.innerDiameter ?? itemObj?.innerDiameter ?? '—'} × L {reqItem.dimensions?.itemLength ?? reqItem.dimensions?.outerLength ?? origL} mm
+                                  </strong>
+                                  <span style={{ fontSize: '11px', color: '#475569', display: 'block', marginTop: '2px' }}>
+                                    Face / Media Velocity: {fpm || '—'} FPM {reqItem.dimensions?.cfm ? `• Airflow: ${reqItem.dimensions.cfm} CFM` : ''}
+                                  </span>
+                                </div>
+                              ) : (
+                                <>
+                                  {/* Subsection A */}
+                                  <div style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
+                                    <span style={{ color: 'var(--neutral-500)', fontSize: '11px', display: 'block', fontWeight: 600 }}>A. Original Filter Dimensions (Item Master)</span>
                                     <strong style={{ color: 'var(--neutral-900)', fontSize: '13px' }}>
                                       {origL} × {origW} × {origD} mm
                                     </strong>
-                                    <span style={{ fontSize: '10px', color: 'var(--neutral-400)', display: 'block', marginTop: '2px' }}>
-                                      No external flange extension
+                                    <span style={{ fontSize: '10.5px', color: 'var(--neutral-500)', display: 'block', marginTop: '2px' }}>
+                                      Face Velocity: {fpm} FPM
                                     </span>
-                                  </>
-                                )}
-                              </div>
+                                  </div>
+
+                                  {/* Subsection B */}
+                                  <div style={{ backgroundColor: constTypeStr === 'FLANGE' ? '#eff6ff' : '#faf5ff', padding: '8px 10px', borderRadius: '4px', border: constTypeStr === 'FLANGE' ? '1px solid #bfdbfe' : '1px solid #e9d5ff' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <span style={{ color: constTypeStr === 'FLANGE' ? '#1e40af' : '#6b21a8', fontSize: '11px', fontWeight: 600 }}>B. Calculated Inner Core</span>
+                                      {constTypeStr === 'FLANGE' ? (
+                                        <span style={{ fontSize: '10px', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '3px' }}>−60 mm Flange</span>
+                                      ) : (
+                                        <span style={{ fontSize: '10px', color: '#6d28d9', backgroundColor: '#f3e8ff', padding: '1px 6px', borderRadius: '3px' }}>Inner = Outer</span>
+                                      )}
+                                    </div>
+                                    <strong style={{ color: constTypeStr === 'FLANGE' ? '#1e3a8a' : '#581c87', fontSize: '13px', display: 'block', marginTop: '2px' }}>
+                                      {innerL} × {innerW} × {innerD} mm
+                                    </strong>
+                                    {reqItem.dimensions?.cfm ? (
+                                      <span style={{ fontSize: '11px', color: '#047857', fontWeight: 700, display: 'block', marginTop: '2px' }}>
+                                        Airflow: {reqItem.dimensions.cfm} CFM
+                                      </span>
+                                    ) : null}
+                                  </div>
+
+                                  {/* Subsection C */}
+                                  <div style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
+                                    {constTypeStr === 'FLANGE' ? (
+                                      <>
+                                        <span style={{ color: 'var(--primary-700)', fontSize: '11px', display: 'block', fontWeight: 600 }}>C. Overall Flange Dimensions (Enquiry)</span>
+                                        <strong style={{ color: 'var(--primary-800)', fontSize: '13px' }}>
+                                          {ofl} × {ofb} × {ofd} mm
+                                        </strong>
+                                        <span style={{ fontSize: '10px', color: '#3b82f6', display: 'block', marginTop: '2px' }}>
+                                          Outer flange mounting size
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span style={{ color: 'var(--neutral-600)', fontSize: '11px', display: 'block', fontWeight: 600 }}>C. Overall Dimensions (BOX)</span>
+                                        <strong style={{ color: 'var(--neutral-900)', fontSize: '13px' }}>
+                                          {origL} × {origW} × {origD} mm
+                                        </strong>
+                                        <span style={{ fontSize: '10px', color: 'var(--neutral-400)', display: 'block', marginTop: '2px' }}>
+                                          No external flange extension
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+
+                              {Array.isArray(reqItem.dimensions?.combinationStages) && reqItem.dimensions.combinationStages.length === 2 && (
+                                <div style={{ gridColumn: 'span 2', backgroundColor: '#fffbeb', padding: '10px 12px', borderRadius: '6px', border: '1px solid #fde68a', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                                  {reqItem.dimensions.combinationStages.map((st, sIdx) => (
+                                    <div key={sIdx} style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '4px', border: '1px solid #fcd34d', fontSize: '11px' }}>
+                                      <strong style={{ color: '#92400e', display: 'block' }}>
+                                        Stage {sIdx + 1}: {st.filterGradeName || st.filterGrade?.filterGrade || 'Grade'} ({st.constructionType})
+                                      </strong>
+                                      <div style={{ marginTop: '2px', color: '#334155' }}>
+                                        {st.outerLength} × {st.outerWidth} × {st.outerDepth} mm {st.cfm ? `• ${st.cfm} CFM` : ''}
+                                      </div>
+                                      {st.media && <div style={{ color: '#475569' }}>Media: {st.media}</div>}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
 
                               {/* Subsection D */}
                               <div style={{ backgroundColor: '#f0fdf4', padding: '8px 10px', borderRadius: '4px', border: '1px solid #bbf7d0' }}>

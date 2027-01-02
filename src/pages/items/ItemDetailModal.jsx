@@ -601,7 +601,56 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                 </div>
               )}
 
-              {item.filterGrade && (
+              {isCombinationItem && Array.isArray(item.combinationStages) && item.combinationStages.length === 2 ? (
+                <div className="col-span-1 sm:col-span-3 bg-amber-50/70 border border-amber-200 rounded-md p-3 mt-1 space-y-2.5">
+                  <div className="text-[11px] text-amber-900 uppercase font-bold flex items-center gap-1.5">
+                    <Layers size={14} className="text-amber-700" /> Combination Filter Standard Grade References (Stage 1 & Stage 2)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {item.combinationStages.map((st, idx) => {
+                      const stFg = st.filterGrade && typeof st.filterGrade === 'object' ? st.filterGrade : null;
+                      const stVar = st.gradeVariant || null;
+                      return (
+                        <div key={idx} className="bg-white p-3 rounded border border-amber-200 space-y-2">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                            <span className="text-xs font-bold text-slate-900">
+                              Stage {idx + 1}: {stFg?.filterGrade || '—'}
+                            </span>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${st.constructionType === 'FLANGE' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                              {st.constructionType}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-xs">
+                            <div>
+                              <span className="text-[10px] text-slate-500 uppercase font-semibold block">EUROVENT</span>
+                              <span className="font-semibold text-slate-800">{stFg?.eurovent || '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-500 uppercase font-semibold block">ISO</span>
+                              <span className="font-semibold text-slate-800">{stFg?.iso || '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-500 uppercase font-semibold block">Micron</span>
+                              <span className="font-semibold text-slate-800">{st.micronRating ? `${st.micronRating} µm` : '—'}</span>
+                            </div>
+                          </div>
+                          {stVar ? (
+                            <div className="text-[11px] bg-slate-50 p-2 rounded border border-slate-200 space-y-0.5">
+                              <div><strong>Variant:</strong> {stVar.variantName || stVar.filterClass || '—'}</div>
+                              <div><strong>Media:</strong> {st.media || stVar.media || '—'}</div>
+                              <div><strong>Efficiency:</strong> {stVar.efficiency || '—'} • <strong>Folds:</strong> {stVar.foldRange || stVar.noOfFolds || st.noOfFolds || '—'}</div>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-slate-600">
+                              <strong>Media:</strong> {st.media || '—'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : item.filterGrade && (
                 <div className="col-span-1 sm:col-span-3 bg-blue-50 border border-blue-100 rounded-md p-3 mt-1">
                   <div className="text-[11px] text-blue-800 uppercase font-bold mb-2 flex items-center gap-1.5">
                     <Layers size={14} /> Filter Standard Grade Reference
@@ -790,7 +839,34 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             )}
 
             {/* 3. Filter Standard Grade & Variant Specification (if present) */}
-            {item.filterGrade && (
+            {isCombinationItem && Array.isArray(item.combinationStages) && item.combinationStages.length === 2 ? (
+              <div className="bg-amber-50/70 border border-amber-200 rounded-md p-3.5 space-y-2.5">
+                <div className="text-[11px] text-amber-900 uppercase font-bold flex items-center gap-1.5">
+                  <Layers size={14} className="text-amber-700" /> Combination Filter Grades & Variant Specifications
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {item.combinationStages.map((st, idx) => {
+                    const stFg = st.filterGrade && typeof st.filterGrade === 'object' ? st.filterGrade : null;
+                    const stVar = st.gradeVariant || null;
+                    return (
+                      <div key={idx} className="bg-white p-3 rounded border border-amber-200 space-y-1.5">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1">
+                          <span className="font-bold text-slate-900">
+                            Stage {idx + 1}: {stFg?.filterGrade || '—'} {stFg?.eurovent ? `(${stFg.eurovent})` : ''}
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">{st.constructionType}</span>
+                        </div>
+                        <div><strong>ISO:</strong> {stFg?.iso || '—'} • <strong>Micron:</strong> {st.micronRating ? `${st.micronRating} µm` : '—'}</div>
+                        <div><strong>Variant:</strong> {stVar?.variantName || '—'}</div>
+                        <div><strong>Media:</strong> {st.media || stVar?.media || '—'}</div>
+                        <div><strong>Efficiency:</strong> {stVar?.efficiency || '—'}</div>
+                        <div><strong>No. of Folds:</strong> {stVar?.foldRange || stVar?.noOfFolds || st.noOfFolds || '—'}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : item.filterGrade && (
               <div className="bg-blue-50/70 border border-blue-200 rounded-md p-3.5">
                 <div className="text-[11px] text-blue-900 uppercase font-bold mb-2 flex items-center justify-between">
                   <span className="flex items-center gap-1.5">

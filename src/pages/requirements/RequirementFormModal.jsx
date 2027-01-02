@@ -127,6 +127,35 @@ const getCatalogDetailsForEnquiryItem = (itemObj, prevCatalogDetails = {}) => {
   };
 };
 
+const buildNormalizedCombinationStages = (itemObj, rawDims = {}, fallbackConst = 'FLANGE') => {
+  const srcStages =
+    Array.isArray(rawDims?.combinationStages) && rawDims.combinationStages.length === 2
+      ? rawDims.combinationStages
+      : (Array.isArray(itemObj?.combinationStages) && itemObj.combinationStages.length === 2
+          ? itemObj.combinationStages
+          : null);
+  if (!srcStages) return undefined;
+  return srcStages.map((st, sIdx) => ({
+    stageNumber: st.stageNumber || sIdx + 1,
+    filterGrade: st.filterGrade?._id || st.filterGrade || null,
+    filterGradeName: st.filterGrade?.filterGrade || st.filterGradeName || '',
+    filterGradeVariant: st.gradeVariant?.variantId || st.filterGradeVariant || '',
+    micronRating: st.micronRating || '',
+    media: st.media || '',
+    constructionType: st.constructionType || fallbackConst,
+    outerLength: st.outerLength ?? null,
+    outerWidth: st.outerWidth ?? null,
+    outerDepth: st.outerDepth ?? null,
+    innerLength: st.innerLength ?? null,
+    innerWidth: st.innerWidth ?? null,
+    innerDepth: st.innerDepth ?? null,
+    faceVelocity: st.faceVelocity ?? null,
+    faceVelocityMaster: st.faceVelocityMaster?._id || st.faceVelocityMaster || null,
+    cfm: st.cfm ?? null,
+    noOfFolds: st.noOfFolds || '',
+  }));
+};
+
 const createNewItemObj = (idIndex = 0, defaultFlangeId = '') => ({
   id: `item_${Date.now()}_${idIndex}_${Math.random().toString(36).substring(2, 7)}`,
   itemCategory: '',
@@ -458,16 +487,22 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             : {};
 
           const itemObj = typeof reqItem.item === 'object' ? reqItem.item : (items.find(i => String(i._id) === String(reqItem.item)) || null);
-          const constType = (reqItem.constructionType || rawDims.constructionType || itemObj?.constructionType || 'FLANGE').toUpperCase();
+          const rawConstType = (reqItem.constructionType || rawDims.constructionType || itemObj?.constructionType || itemObj?.filterType || 'FLANGE').toUpperCase();
+          const constType = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawConstType) ? rawConstType : 'FLANGE';
           const isFlange = constType === 'FLANGE';
+          const isCartridge = ['DIN', 'LUG'].includes(constType) || String(rawDims.filterType || itemObj?.filterType || '').toUpperCase() === 'CARTRIDGE';
+          const comboStagesSnap = buildNormalizedCombinationStages(itemObj, rawDims, constType);
+          const isCombination = Boolean(comboStagesSnap) || String(rawDims.filterType || itemObj?.filterType || '').toUpperCase() === 'COMBINATION';
 
           const origL = rawDims.itemLength || itemObj?.outerLength || itemObj?.overallLength || itemObj?.filterLength || rawDims.bodyHeight || rawDims.height || '';
-          const origW = rawDims.itemBreadth || itemObj?.outerWidth || itemObj?.overallWidth || itemObj?.filterWidth || rawDims.bodyWidth || rawDims.width || '';
-          const origD = rawDims.itemDepth || itemObj?.outerDepth || itemObj?.overallDepth || itemObj?.filterDepth || rawDims.depth || rawDims.length || '';
+          const origW = isCartridge ? '' : (rawDims.itemBreadth || itemObj?.outerWidth || itemObj?.overallWidth || itemObj?.filterWidth || rawDims.bodyWidth || rawDims.width || '');
+          const origD = isCartridge ? '' : (rawDims.itemDepth || itemObj?.outerDepth || itemObj?.overallDepth || itemObj?.filterDepth || rawDims.depth || rawDims.length || '');
+          const odVal = rawDims.outerDiameter ?? itemObj?.outerDiameter ?? '';
+          const idVal = rawDims.innerDiameter ?? itemObj?.innerDiameter ?? '';
 
-          const innerL = rawDims.innerLength || (isFlange ? (origL && Number(origL) > 60 ? Number(origL) - 60 : (rawDims.bodyHeight || origL)) : origL);
-          const innerW = rawDims.innerWidth || (isFlange ? (origW && Number(origW) > 60 ? Number(origW) - 60 : (rawDims.bodyWidth || origW)) : origW);
-          const innerD = rawDims.innerDepth || origD;
+          const innerL = isCartridge ? origL : (rawDims.innerLength || (isFlange ? (origL && Number(origL) > 60 ? Number(origL) - 60 : (rawDims.bodyHeight || origL)) : origL));
+          const innerW = isCartridge ? '' : (rawDims.innerWidth || (isFlange ? (origW && Number(origW) > 60 ? Number(origW) - 60 : (rawDims.bodyWidth || origW)) : origW));
+          const innerD = isCartridge ? '' : (rawDims.innerDepth || origD);
 
           let fw = '';
           let fh = '';
@@ -476,11 +511,11 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             fh = rawDims.overallFlangeLength || rawDims.overallFlangeHeight || rawDims.flangeHeight || origL;
           }
 
-          const fpm = Number(rawDims.faceVelocity || itemObj?.faceVelocity || 500);
-          let cfm = rawDims.cfm || rawDims.capacity || '';
+          const fpm = Number(rawDims.faceVelocity || itemObj?.faceVelocity) || (isCartridge ? '' : 500);
+          let cfm = rawDims.cfm || rawDims.capacity || itemObj?.cfm || '';
           const effOuterL = isFlange ? (fh || origL) : origL;
           const effOuterW = isFlange ? (fw || origW) : origW;
-          if (!cfm && effOuterL && effOuterW && fpm) {
+          if (!isCartridge && !cfm && effOuterL && effOuterW && fpm) {
             cfm = calculateFilterCfm(effOuterL, effOuterW, fpm, rawDims.unit || 'mm');
           }
 
@@ -492,6 +527,8 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           const noOfFolds = itemSpecs.noOfFolds;
 
           const dims = {
+            ...(isCartridge ? { filterType: 'CARTRIDGE', outerDiameter: odVal, innerDiameter: idVal, outerLength: origL, length: origL, height: origL } : {}),
+            ...(isCombination ? { filterType: 'COMBINATION', ...(comboStagesSnap ? { combinationStages: comboStagesSnap } : {}) } : {}),
             itemLength: origL,
             itemBreadth: origW,
             itemDepth: origD,
@@ -578,16 +615,22 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           : {};
 
         const itemObj = typeof requirement.item === 'object' ? requirement.item : (items.find(i => String(i._id) === String(requirement.item)) || null);
-        const constType = (requirement.constructionType || rawDims.constructionType || itemObj?.constructionType || 'FLANGE').toUpperCase();
+        const rawConstType = (requirement.constructionType || rawDims.constructionType || itemObj?.constructionType || itemObj?.filterType || 'FLANGE').toUpperCase();
+        const constType = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawConstType) ? rawConstType : 'FLANGE';
         const isFlange = constType === 'FLANGE';
+        const isCartridge = ['DIN', 'LUG'].includes(constType) || String(rawDims.filterType || itemObj?.filterType || '').toUpperCase() === 'CARTRIDGE';
+        const comboStagesSnap = buildNormalizedCombinationStages(itemObj, rawDims, constType);
+        const isCombination = Boolean(comboStagesSnap) || String(rawDims.filterType || itemObj?.filterType || '').toUpperCase() === 'COMBINATION';
 
         const origL = rawDims.itemLength || itemObj?.outerLength || itemObj?.overallLength || itemObj?.filterLength || rawDims.bodyHeight || rawDims.height || '';
-        const origW = rawDims.itemBreadth || itemObj?.outerWidth || itemObj?.overallWidth || itemObj?.filterWidth || rawDims.bodyWidth || rawDims.width || '';
-        const origD = rawDims.itemDepth || itemObj?.outerDepth || itemObj?.overallDepth || itemObj?.filterDepth || rawDims.depth || rawDims.length || '';
+        const origW = isCartridge ? '' : (rawDims.itemBreadth || itemObj?.outerWidth || itemObj?.overallWidth || itemObj?.filterWidth || rawDims.bodyWidth || rawDims.width || '');
+        const origD = isCartridge ? '' : (rawDims.itemDepth || itemObj?.outerDepth || itemObj?.overallDepth || itemObj?.filterDepth || rawDims.depth || rawDims.length || '');
+        const odVal = rawDims.outerDiameter ?? itemObj?.outerDiameter ?? '';
+        const idVal = rawDims.innerDiameter ?? itemObj?.innerDiameter ?? '';
 
-        const innerL = rawDims.innerLength || (isFlange ? (origL && Number(origL) > 60 ? Number(origL) - 60 : (rawDims.bodyHeight || origL)) : origL);
-        const innerW = rawDims.innerWidth || (isFlange ? (origW && Number(origW) > 60 ? Number(origW) - 60 : (rawDims.bodyWidth || origW)) : origW);
-        const innerD = rawDims.innerDepth || origD;
+        const innerL = isCartridge ? origL : (rawDims.innerLength || (isFlange ? (origL && Number(origL) > 60 ? Number(origL) - 60 : (rawDims.bodyHeight || origL)) : origL));
+        const innerW = isCartridge ? '' : (rawDims.innerWidth || (isFlange ? (origW && Number(origW) > 60 ? Number(origW) - 60 : (rawDims.bodyWidth || origW)) : origW));
+        const innerD = isCartridge ? '' : (rawDims.innerDepth || origD);
 
         let fw = '';
         let fh = '';
@@ -596,11 +639,11 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           fh = rawDims.overallFlangeLength || rawDims.overallFlangeHeight || rawDims.flangeHeight || origL;
         }
 
-        const fpm = Number(rawDims.faceVelocity || itemObj?.faceVelocity || 500);
-        let cfm = rawDims.cfm || rawDims.capacity || '';
+        const fpm = Number(rawDims.faceVelocity || itemObj?.faceVelocity) || (isCartridge ? '' : 500);
+        let cfm = rawDims.cfm || rawDims.capacity || itemObj?.cfm || '';
         const effOuterL = isFlange ? (fh || origL) : origL;
         const effOuterW = isFlange ? (fw || origW) : origW;
-        if (!cfm && effOuterL && effOuterW && fpm) {
+        if (!isCartridge && !cfm && effOuterL && effOuterW && fpm) {
           cfm = calculateFilterCfm(effOuterL, effOuterW, fpm, rawDims.unit || 'mm');
         }
 
@@ -610,6 +653,8 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         const gasketMoc = rawDims.gasketMoc || itemObj?.gasketMoc || '';
 
         const dims = {
+          ...(isCartridge ? { filterType: 'CARTRIDGE', outerDiameter: odVal, innerDiameter: idVal, outerLength: origL, length: origL, height: origL } : {}),
+          ...(isCombination ? { filterType: 'COMBINATION', ...(comboStagesSnap ? { combinationStages: comboStagesSnap } : {}) } : {}),
           itemLength: origL,
           itemBreadth: origW,
           itemDepth: origD,
@@ -1152,10 +1197,13 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
       const updated = [...prev.items];
       const curItem = updated[index];
 
-      // 1. Resolve Construction Type from selected Item Master
+      // 1. Resolve Construction Type from selected Item Master (preserve BOX, FLANGE, DIN, LUG)
       const itemConst = (selectedItemObj.constructionType || selectedItemObj.filterType || '').toUpperCase().trim();
-      const nextConstruction = (itemConst === 'BOX' || itemConst === 'FLANGE') ? itemConst : 'FLANGE';
+      const nextConstruction = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(itemConst) ? itemConst : 'FLANGE';
       const isFlange = nextConstruction === 'FLANGE';
+      const isCartridge = ['DIN', 'LUG'].includes(nextConstruction) || String(selectedItemObj.filterType || '').toUpperCase() === 'CARTRIDGE';
+      const comboStagesSnap = buildNormalizedCombinationStages(selectedItemObj, {}, nextConstruction);
+      const isCombination = Boolean(comboStagesSnap) || String(selectedItemObj.filterType || '').toUpperCase() === 'COMBINATION';
 
       // 2. Fetch Original Filter Dimensions from Item Master
       const origL = (selectedItemObj.outerLength !== null && selectedItemObj.outerLength !== undefined && selectedItemObj.outerLength !== '')
@@ -1166,42 +1214,46 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             ? Number(selectedItemObj.filterLength)
             : null;
 
-      const origW = (selectedItemObj.outerWidth !== null && selectedItemObj.outerWidth !== undefined && selectedItemObj.outerWidth !== '')
-        ? Number(selectedItemObj.outerWidth)
-        : (selectedItemObj.overallWidth !== null && selectedItemObj.overallWidth !== undefined && selectedItemObj.overallWidth !== '')
-          ? Number(selectedItemObj.overallWidth)
-          : (selectedItemObj.filterWidth !== null && selectedItemObj.filterWidth !== undefined && selectedItemObj.filterWidth !== '')
-            ? Number(selectedItemObj.filterWidth)
-            : null;
+      const origW = isCartridge ? null : (
+        (selectedItemObj.outerWidth !== null && selectedItemObj.outerWidth !== undefined && selectedItemObj.outerWidth !== '')
+          ? Number(selectedItemObj.outerWidth)
+          : (selectedItemObj.overallWidth !== null && selectedItemObj.overallWidth !== undefined && selectedItemObj.overallWidth !== '')
+            ? Number(selectedItemObj.overallWidth)
+            : (selectedItemObj.filterWidth !== null && selectedItemObj.filterWidth !== undefined && selectedItemObj.filterWidth !== '')
+              ? Number(selectedItemObj.filterWidth)
+              : null
+      );
 
-      const origD = (selectedItemObj.outerDepth !== null && selectedItemObj.outerDepth !== undefined && selectedItemObj.outerDepth !== '')
-        ? Number(selectedItemObj.outerDepth)
-        : (selectedItemObj.overallDepth !== null && selectedItemObj.overallDepth !== undefined && selectedItemObj.overallDepth !== '')
-          ? Number(selectedItemObj.overallDepth)
-          : (selectedItemObj.filterDepth !== null && selectedItemObj.filterDepth !== undefined && selectedItemObj.filterDepth !== '')
-            ? Number(selectedItemObj.filterDepth)
-            : null;
+      const origD = isCartridge ? null : (
+        (selectedItemObj.outerDepth !== null && selectedItemObj.outerDepth !== undefined && selectedItemObj.outerDepth !== '')
+          ? Number(selectedItemObj.outerDepth)
+          : (selectedItemObj.overallDepth !== null && selectedItemObj.overallDepth !== undefined && selectedItemObj.overallDepth !== '')
+            ? Number(selectedItemObj.overallDepth)
+            : (selectedItemObj.filterDepth !== null && selectedItemObj.filterDepth !== undefined && selectedItemObj.filterDepth !== '')
+              ? Number(selectedItemObj.filterDepth)
+              : null
+      );
 
-      const itemFpm = Number(selectedItemObj.faceVelocity) || 500;
+      const itemFpm = (selectedItemObj.faceVelocity !== null && selectedItemObj.faceVelocity !== undefined && selectedItemObj.faceVelocity !== '')
+        ? Number(selectedItemObj.faceVelocity)
+        : (isCartridge ? '' : 500);
 
       // 3. Calculate Inner Dimensions
-      // FLANGE: Inner = Item Master - 60mm; BOX: Inner = Item Master
-      let innerL = null;
-      let innerW = null;
-      let innerD = origD;
+      let innerL = origL;
+      let innerW = origW;
+      const innerD = origD;
 
-      if (isFlange) {
+      if (!isCartridge && isFlange) {
         innerL = (origL !== null && origL > 60) ? origL - 60 : origL;
         innerW = (origW !== null && origW > 60) ? origW - 60 : origW;
-      } else {
-        innerL = origL;
-        innerW = origW;
       }
 
-      // 4. Calculate Airflow (CFM) strictly from OUTER dimensions
+      // 4. Airflow (CFM): Cartridge keeps catalog CFM if set; BOX/FLANGE/COMBINATION calculate from OUTER dimensions
       const outerL = origL;
       const outerW = origW;
-      const calculatedCfm = calculateFilterCfm(outerL, outerW, itemFpm);
+      const calculatedCfm = isCartridge
+        ? (selectedItemObj.cfm ?? '')
+        : (selectedItemObj.cfm || calculateFilterCfm(outerL, outerW, itemFpm));
 
       // 5. Initial Overall Flange Dimensions (Editable by Sales Team)
       let ofl = '';
@@ -1233,6 +1285,23 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
       // 8. Replace dimensions completely so no previous technical overrides are retained
       const nextDims = {
+        ...(isCartridge
+          ? {
+              filterType: 'CARTRIDGE',
+              constructionType: nextConstruction,
+              outerDiameter: selectedItemObj.outerDiameter ?? '',
+              innerDiameter: selectedItemObj.innerDiameter ?? '',
+              outerLength: origL !== null ? origL : '',
+              length: origL !== null ? origL : '',
+              height: origL !== null ? origL : '',
+            }
+          : {}),
+        ...(isCombination
+          ? {
+              filterType: 'COMBINATION',
+              ...(comboStagesSnap ? { combinationStages: comboStagesSnap } : {}),
+            }
+          : {}),
         itemLength: origL !== null ? origL : '',
         itemBreadth: origW !== null ? origW : '',
         itemDepth: origD !== null ? origD : '',
@@ -2852,6 +2921,72 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                             )}
                                           </Select>
                                         </FormField>
+                                      </div>
+                                    )}
+
+                                    {/* Cartridge Cylindrical Dimensions & Two-Stage Combination Summary (Preserved from Item Master) */}
+                                    {(['DIN', 'LUG'].includes((itemObj.constructionType || '').toUpperCase()) || itemObj.dimensions?.filterType === 'CARTRIDGE') && (
+                                      <div style={{ backgroundColor: '#faf5ff', padding: '12px', borderRadius: '6px', border: '1px solid #d8b4fe' }}>
+                                        <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#6b21a8', marginBottom: '8px' }}>
+                                          Cartridge Cylindrical Dimensions ({itemObj.constructionType} Construction)
+                                        </div>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', fontSize: '12px' }}>
+                                          <FormField label="Outer Diameter (mm)">
+                                            <Input
+                                              type="number"
+                                              step="any"
+                                              value={itemObj.dimensions.outerDiameter ?? ''}
+                                              onChange={(e) => handleItemDimensionChange(itemIndex, 'outerDiameter', e.target.value)}
+                                              disabled={submitting}
+                                            />
+                                          </FormField>
+                                          <FormField label="Inner / Core Dia (mm)">
+                                            <Input
+                                              type="number"
+                                              step="any"
+                                              value={itemObj.dimensions.innerDiameter ?? ''}
+                                              onChange={(e) => handleItemDimensionChange(itemIndex, 'innerDiameter', e.target.value)}
+                                              disabled={submitting}
+                                            />
+                                          </FormField>
+                                          <FormField label="Length / Height (mm)">
+                                            <Input
+                                              type="number"
+                                              step="any"
+                                              value={itemObj.dimensions.itemLength ?? itemObj.dimensions.outerLength ?? ''}
+                                              onChange={(e) => {
+                                                handleItemDimensionChange(itemIndex, 'itemLength', e.target.value);
+                                                handleItemDimensionChange(itemIndex, 'outerLength', e.target.value);
+                                                handleItemDimensionChange(itemIndex, 'length', e.target.value);
+                                                handleItemDimensionChange(itemIndex, 'height', e.target.value);
+                                              }}
+                                              disabled={submitting}
+                                            />
+                                          </FormField>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {Array.isArray(itemObj.dimensions?.combinationStages) && itemObj.dimensions.combinationStages.length === 2 && (
+                                      <div style={{ backgroundColor: '#fffbeb', padding: '12px', borderRadius: '6px', border: '1px solid #fde68a' }}>
+                                        <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#92400e', marginBottom: '8px' }}>
+                                          Combination Two-Stage Filter Configuration
+                                        </div>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '11.5px' }}>
+                                          {itemObj.dimensions.combinationStages.map((st, sIdx) => (
+                                            <div key={sIdx} style={{ backgroundColor: '#ffffff', padding: '8px 10px', borderRadius: '6px', border: '1px solid #fcd34d' }}>
+                                              <div style={{ fontWeight: 700, color: '#1e293b' }}>
+                                                Stage {sIdx + 1}: {st.filterGradeName || st.filterGrade?.filterGrade || 'Grade'} {st.micronRating ? `(${st.micronRating} µm)` : ''} — {st.constructionType}
+                                              </div>
+                                              <div style={{ color: '#475569', marginTop: '2px' }}>
+                                                Outer: {st.outerLength}×{st.outerWidth}×{st.outerDepth} mm | Inner: {st.innerLength}×{st.innerWidth}×{st.innerDepth} mm
+                                              </div>
+                                              <div style={{ color: '#0369a1', marginTop: '2px', fontWeight: 600 }}>
+                                                Media: {st.media || '—'} | {st.cfm ? `${st.cfm} CFM @ ${st.faceVelocity || '—'} FPM` : '—'}
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
                                       </div>
                                     )}
 

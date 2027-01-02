@@ -444,4 +444,174 @@ describe("Filter Catalog Filter Types & Construction Logic - Frontend", () => {
     assert.ok(legacyStep3.includes("FLANGE • NFF Series"));
     assert.ok(legacyStep3.includes("−60 mm Flange Allowance"));
   });
+
+  test("Cartridge DIN/LUG computes OD × ID × L live summary and shows live warning when ID >= OD", async () => {
+    const hooks = createHooks();
+    const uiStubs = {
+      Button: ({ children, onClick, disabled, ...rest }) => hooks.React.createElement("button", { onClick, disabled, ...rest }, children),
+      Modal: ({ isOpen, title, children, footer }) => (isOpen ? hooks.React.createElement("div", { "data-modal": title }, title, children, footer) : null),
+      Alert: ({ message, children }) => hooks.React.createElement("div", { "data-alert": true }, message || children),
+      FormField: ({ label, children }) => hooks.React.createElement("label", {}, label, children),
+      Input: (props) => hooks.React.createElement("input", props),
+      Select: ({ children, ...props }) => hooks.React.createElement("select", props, children),
+    };
+
+    const grade6Doc = {
+      _id: "fg-6",
+      filterGrade: "Grade 6",
+      eurovent: "EU-06",
+      status: "active",
+      variants: [
+        { _id: "v-6-din", filterClass: "Cartridge", filterType: "DIN", temperature: "50 - 70", media: "Sub Micronic Fiber Glass", efficiency: "99% @ 5 micron", noOfFolds: "60-64" },
+      ],
+    };
+
+    const mod = await compileJsx("src/pages/items/ItemFormModal.jsx", (id) => {
+      if (id === "react") return { ...hooks.React, default: hooks.React };
+      if (id === "lucide-react") return iconStub;
+      const subcomp = tryResolveItemFormSubcomponent(id, { React: hooks.React, icons: iconStub, uiStubs, priceHelper: rawMaterialPriceHelper });
+      if (subcomp) return subcomp;
+      if (id === "./components/itemFormConstants") return itemFormConstants;
+      if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
+      if (id === "../../utils/itemListingFilters") return listingHelpers;
+      if (id === "../../utils/rawMaterialPriceHelper") return rawMaterialPriceHelper;
+      if (id === "../../components/drawing/DrawingSelector") return () => null;
+      if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;
+      if (id === "../../features/products/productsApi") {
+        return new Proxy({
+          useGetNextItemCodeQuery: ({ filterType }) => ({
+            data: filterType ? { filterType, nextItemCode: filterType === "LUG" ? "NFL-0001" : "NFD-0001" } : null,
+            isFetching: false,
+          }),
+        }, {
+          get(t, p) {
+            if (p in t) return t[p];
+            if (String(p).endsWith("Mutation")) return () => [async () => ({}), { isLoading: false }];
+            return () => ({ data: {} });
+          },
+        });
+      }
+      if (id === "../../features/masterData/masterDataApi") {
+        return {
+          useGetItemGroupsQuery: () => ({ data: { itemGroups: [{ _id: "grp-f", groupName: "Filter", applicableProductTypes: ["FILTER"], status: "active" }] } }),
+          useGetItemCategoriesQuery: () => ({ data: { itemCategories: [{ _id: "cat-f", categoryName: "Filter", categoryCode: "FILTER", itemGroup: "grp-f", status: "active" }] } }),
+          useGetCategorySpecificationsQuery: () => ({ data: { specifications: [] } }),
+          useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS", uomName: "Numbers", status: "active" }] } }),
+          useGetFilterGradesQuery: () => ({ data: { filterGrades: [grade6Doc] } }),
+          useGetSpecificationsQuery: () => ({ data: { specifications: [] } }),
+          useLazyLookupFaceVelocityQuery: () => [() => ({ unwrap: async () => ({ matched: false }) }), { isFetching: false }],
+        };
+      }
+      if (id === "../../features/stores/storesApi") return { useGetBinsQuery: () => ({ data: { bins: [] } }) };
+      if (id === "../../components/ui/Modal") return uiStubs.Modal;
+      if (id === "../../components/ui/Button") return uiStubs.Button;
+      if (id === "../../components/ui/Alert") return uiStubs.Alert;
+      if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
+      throw new Error(`Unexpected import: ${id}`);
+    });
+
+    const ItemFormModal = mod.default || mod;
+    const render = () => { hooks.reset(); return ItemFormModal({ isOpen: true, filterOnly: true, onClose: () => {}, onSuccess: () => {} }); };
+
+    let tree = render();
+    tree = render();
+    tree = render();
+    collectNodes(tree, (n) => n.type === "input" && n.props?.name === "itemName")[0].props.onChange({ target: { name: "itemName", value: "DIN Test Filter" } });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("CARTRIDGE FILTER"))[0].props.onClick();
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Next"))[0].props.onClick();
+    tree = render();
+
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("DIN Construction"))[0].props.onClick();
+    tree = render();
+
+    // Enter valid Cartridge OD=225, ID=105, L=660 -> must render OD 225 × ID 105 × L 660 mm summary
+    collectNodes(tree, (n) => n.props?.name === "outerDiameter" && typeof n.props?.onChange === "function")[0].props.onChange({ target: { name: "outerDiameter", value: "225" } });
+    collectNodes(tree, (n) => n.props?.name === "innerDiameter" && typeof n.props?.onChange === "function")[0].props.onChange({ target: { name: "innerDiameter", value: "105" } });
+    collectNodes(tree, (n) => n.props?.name === "filterLength" && typeof n.props?.onChange === "function")[0].props.onChange({ target: { name: "filterLength", value: "660" } });
+    tree = render();
+    const validCartText = textContent(tree);
+    assert.ok(validCartText.includes("OD 225 × ID 105 × L 660 mm"), "DIN Cartridge live summary must display OD × ID × L");
+
+    // Enter ID >= OD -> must show live validation error immediately in Step 3.7
+    collectNodes(tree, (n) => n.props?.name === "innerDiameter" && typeof n.props?.onChange === "function")[0].props.onChange({ target: { name: "innerDiameter", value: "225" } });
+    tree = render();
+    const invalidCartText = textContent(tree);
+    assert.ok(invalidCartText.includes("Inner Diameter / Core Diameter must be less than Outer Diameter."));
+  });
+
+  test("ItemDetailModal displays both Stage 1 and Stage 2 Grade references for Combination Filters", async () => {
+    const hooks = createHooks();
+    const comboItem = {
+      _id: "combo-1",
+      itemCode: "NFF-0011",
+      itemName: "Combination EU18+EU5",
+      productType: "FILTER",
+      filterType: "COMBINATION",
+      constructionType: "FLANGE",
+      status: "active",
+      filterGrade: { _id: "g18", filterGrade: "EU/D-18", eurovent: "EU-18", iso: "H-13", variants: [] },
+      combinationStages: [
+        {
+          stageNumber: 1,
+          constructionType: "FLANGE",
+          filterGrade: { _id: "g18", filterGrade: "EU/D-18", eurovent: "EU-18", iso: "H-13" },
+          micronRating: "0.6",
+          media: "Sub Micronic Fiber Glass",
+          outerLength: 610,
+          outerWidth: 610,
+          outerDepth: 200,
+          innerLength: 550,
+          innerWidth: 550,
+          innerDepth: 200,
+          cfm: 2000,
+          faceVelocity: 500,
+        },
+        {
+          stageNumber: 2,
+          constructionType: "BOX",
+          filterGrade: { _id: "g5", filterGrade: "EU/F-05", eurovent: "EU-05", iso: "F-5" },
+          micronRating: "5",
+          media: "Synthetic Non Woven + HDPE",
+          outerLength: 537,
+          outerWidth: 537,
+          outerDepth: 50,
+          innerLength: 537,
+          innerWidth: 537,
+          innerDepth: 50,
+          cfm: 1090,
+          faceVelocity: 350,
+        },
+      ],
+    };
+
+    const detailMod = await compileJsx("src/pages/items/ItemDetailModal.jsx", (id) => {
+      if (id === "react") return { ...hooks.React, default: hooks.React };
+      if (id === "lucide-react") return iconStub;
+      if (id === "../../components/ui/Modal") return ({ isOpen, title, children, footer }) => (isOpen ? hooks.React.createElement("div", { "data-modal": title }, title, children, footer) : null);
+      if (id === "../../components/ui/Button") return ({ children, onClick, ...r }) => hooks.React.createElement("button", { onClick, ...r }, children);
+      if (id === "../../components/ui/StatusBadge") return ({ status }) => hooks.React.createElement("span", {}, status);
+      if (id === "../../components/ui/Alert") return ({ message }) => hooks.React.createElement("div", {}, message);
+      if (id === "../../utils/rawMaterialPriceHelper") return rawMaterialPriceHelper;
+      if (id === "../../utils/itemListingFilters") return listingHelpers;
+      if (id === "../../features/products/productsApi") {
+        return {
+          useGetItemByIdQuery: () => ({ data: { item: comboItem }, isLoading: false, isFetching: false }),
+          useGetItemSpecificationsQuery: () => ({ data: { specifications: [] }, isLoading: false }),
+          useRemoveItemSpecificationMutation: () => [async () => ({})],
+          useGetRawMaterialPriceHistoryQuery: () => ({ data: null, isLoading: false }),
+        };
+      }
+      throw new Error(`Unexpected ItemDetailModal import: ${id}`);
+    });
+
+    const ItemDetailModal = detailMod.default || detailMod;
+    hooks.reset();
+    const tree = ItemDetailModal({ item: comboItem, isOpen: true, onClose: () => {}, onEdit: () => {}, canEdit: false });
+    const txt = textContent(tree);
+    assert.ok(txt.includes("Stage 1") && txt.includes("EU/D-18"));
+    assert.ok(txt.includes("Stage 2") && txt.includes("EU/F-05"));
+    assert.ok(txt.includes("Combination Filter Standard Grade References (Stage 1 & Stage 2)"));
+  });
 });

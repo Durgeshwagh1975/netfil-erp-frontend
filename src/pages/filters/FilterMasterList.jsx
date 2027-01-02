@@ -197,16 +197,36 @@ const FilterMasterList = () => {
     {
       key: 'filterGrade',
       header: 'Grade',
-      width: '140px',
-      render: (fg) =>
-        fg?.filterGrade ? (
+      width: '185px',
+      render: (fg, row) => {
+        if (Array.isArray(row?.combinationStages) && row.combinationStages.length === 2) {
+          return (
+            <div className="flex flex-col gap-1">
+              {row.combinationStages.map((st, idx) => {
+                const stGrade = st?.filterGrade && typeof st.filterGrade === 'object' ? st.filterGrade : null;
+                return (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-medium bg-amber-50 text-amber-900 border border-amber-200"
+                  >
+                    <strong className="mr-1">S{idx + 1}:</strong>
+                    {stGrade?.filterGrade || (st?.micronRating ? `${st.micronRating} µm` : 'Grade')}
+                    {stGrade?.eurovent ? ` (${stGrade.eurovent})` : ''}
+                  </span>
+                );
+              })}
+            </div>
+          );
+        }
+        return fg?.filterGrade ? (
           <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-50 text-indigo-800 border border-indigo-200">
             {fg.filterGrade}
             {fg.eurovent ? ` (${fg.eurovent})` : ''}
           </span>
         ) : (
           <span className="text-slate-400 text-xs">—</span>
-        ),
+        );
+      },
     },
     {
       key: 'constructionType',

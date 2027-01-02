@@ -309,6 +309,10 @@ const getItemTechnicalSpecs = (it) => {
   const constType = String(it.constructionType || dims.constructionType || '').toUpperCase();
   const isFlange = constType === 'FLANGE';
   const isBox = constType === 'BOX';
+  const isCartridge = ['DIN', 'LUG'].includes(constType) || String(dims.filterType || itemDoc?.filterType || '').toUpperCase() === 'CARTRIDGE' || Boolean(dims.outerDiameter && dims.innerDiameter);
+  const comboStages = Array.isArray(dims.combinationStages) && dims.combinationStages.length === 2
+    ? dims.combinationStages
+    : (Array.isArray(itemDoc?.combinationStages) && itemDoc.combinationStages.length === 2 ? itemDoc.combinationStages : null);
 
   const boxW = dims.bodyWidth || dims.width || dims.length || itemDoc?.grade_items?.width;
   const boxH = dims.bodyHeight || dims.height || itemDoc?.grade_items?.height;
@@ -316,7 +320,36 @@ const getItemTechnicalSpecs = (it) => {
   const unit = dims.unit || 'mm';
 
   // 1. Dimensions / Size Display
-  if (isFlange) {
+  if (comboStages) {
+    comboStages.forEach((st, idx) => {
+      const stageGrade = st.filterGradeName || st.filterGrade?.filterGrade || '';
+      const stageDims = (st.outerLength && st.outerWidth && st.outerDepth)
+        ? `${st.outerLength} × ${st.outerWidth} × ${st.outerDepth} ${unit}`
+        : '';
+      const parts = [
+        stageGrade ? `${stageGrade}${st.micronRating ? ` (${st.micronRating} µm)` : ''}` : '',
+        st.constructionType || '',
+        stageDims,
+        st.media || '',
+        st.cfm ? `${st.cfm} CFM` : '',
+      ].filter(Boolean);
+      if (parts.length > 0) {
+        specs.push({ label: `Stage ${idx + 1}`, value: parts.join(' | ') });
+      }
+    });
+  } else if (isCartridge) {
+    const od = dims.outerDiameter ?? itemDoc?.outerDiameter;
+    const id = dims.innerDiameter ?? itemDoc?.innerDiameter;
+    const cartLen = dims.itemLength ?? dims.outerLength ?? dims.length ?? dims.height ?? itemDoc?.outerLength;
+    const cartParts = [
+      od ? `OD ${od}` : '',
+      id ? `ID ${id}` : '',
+      cartLen ? `L ${cartLen}` : '',
+    ].filter(Boolean);
+    if (cartParts.length > 0) {
+      specs.push({ label: 'Cartridge Size', value: `${cartParts.join(' × ')} ${unit}` });
+    }
+  } else if (isFlange) {
     if (boxW && boxH && boxD) {
       specs.push({ label: 'BOX Size', value: `${boxW} × ${boxH} × ${boxD} ${unit}` });
     } else if (boxW && boxH) {
@@ -348,7 +381,7 @@ const getItemTechnicalSpecs = (it) => {
     specs.push({ label: 'Engineering Drawing', value: `${drwSnap.drawingCode}${drwSnap.drawingName ? ` (${drwSnap.drawingName})` : ''}` });
   }
 
-  if (isBox) {
+  if (isBox && !isCartridge && !comboStages) {
     if (boxW && boxH && boxD) {
       specs.push({ label: 'BOX Size', value: `${boxW} × ${boxH} × ${boxD} ${unit}` });
       specs.push({ label: 'Overall Size', value: `${boxW} × ${boxH} × ${boxD} ${unit} (Equal to BOX)` });
@@ -356,7 +389,7 @@ const getItemTechnicalSpecs = (it) => {
       specs.push({ label: 'BOX Size', value: `${boxW} × ${boxH} ${unit}` });
       specs.push({ label: 'Overall Size', value: `${boxW} × ${boxH} ${unit} (Equal to BOX)` });
     }
-  } else {
+  } else if (!isFlange && !isCartridge && !comboStages) {
     // General / legacy sizing fallback
     if (boxW && boxH && boxD) {
       specs.push({ label: 'Size', value: `${boxW} × ${boxH} × ${boxD} ${unit}` });

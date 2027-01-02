@@ -705,7 +705,10 @@ const QuotationFormModal = ({
     const qty = reqItem.quantity !== null && reqItem.quantity !== undefined ? Number(reqItem.quantity) : (selectedReq?.quantity !== null && selectedReq?.quantity !== undefined ? Number(selectedReq.quantity) : 1);
     const specs = Array.isArray(reqItem.specifications) && reqItem.specifications.length > 0 ? reqItem.specifications : (Array.isArray(selectedReq?.specifications) ? selectedReq.specifications : []);
     const flangeDesignId = inferredGroup === 'FILTER' ? (reqItem.flangeDesign?._id || reqItem.flangeDesign || selectedReq?.flangeDesign?._id || selectedReq?.flangeDesign || null) : null;
-    const constructionTypeVal = inferredGroup === 'FILTER' ? (reqItem.constructionType || selectedReq?.constructionType || 'FLANGE') : 'BOX';
+    const rawReqConst = String(reqItem.constructionType || dims.constructionType || selectedReq?.constructionType || 'FLANGE').toUpperCase();
+    const constructionTypeVal = inferredGroup === 'FILTER'
+      ? (['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawReqConst) ? rawReqConst : 'FLANGE')
+      : 'BOX';
 
     let remarksText = reqItem.remarks || selectedReq?.remarks || '';
 
@@ -796,42 +799,92 @@ const QuotationFormModal = ({
     }
 
     const isFlange = constructionTypeVal === 'FLANGE';
-    const bw = Number(dims.bodyWidth || dims.width) || 0;
-    const bh = Number(dims.bodyHeight || dims.height) || 0;
-    const bd = Number(dims.depth || dims.length) || 0;
+    const isCartridge = ['DIN', 'LUG'].includes(constructionTypeVal) || String(dims.filterType || itemObj?.filterType || '').toUpperCase() === 'CARTRIDGE';
+    const srcComboStages =
+      (Array.isArray(dims.combinationStages) && dims.combinationStages.length === 2)
+        ? dims.combinationStages
+        : ((Array.isArray(itemObj?.combinationStages) && itemObj.combinationStages.length === 2) ? itemObj.combinationStages : null);
+    const isCombination = Boolean(srcComboStages) || String(dims.filterType || itemObj?.filterType || '').toUpperCase() === 'COMBINATION';
+    const bw = isCartridge ? 0 : (Number(dims.bodyWidth || dims.width) || 0);
+    const bh = isCartridge ? 0 : (Number(dims.bodyHeight || dims.height) || 0);
+    const bd = isCartridge ? 0 : (Number(dims.depth || dims.length) || 0);
     const ofw = isFlange ? (Number(dims.overallFlangeWidth || dims.flangeWidth) || (bw > 0 ? bw + 60 : undefined)) : undefined;
     const ofh = isFlange ? (Number(dims.overallFlangeHeight || dims.flangeHeight) || (bh > 0 ? bh + 60 : undefined)) : undefined;
-    const fpm = Number(dims.faceVelocity || 500);
+    const fpm = Number(dims.faceVelocity ?? itemObj?.faceVelocity ?? (isCartridge ? 0 : 500));
 
-    let computedCfm = dims.cfm;
-    const cfmOuterW = isFlange ? (ofw || bw) : (Number(dims.outerWidth) || bw);
-    const cfmOuterH = isFlange ? (ofh || bh) : (Number(dims.outerLength) || bh);
-    const recalculated = calculateOuterFilterCfm(cfmOuterW, cfmOuterH, fpm, dims.unit || 'mm');
-    if (recalculated !== null) {
-      computedCfm = recalculated;
+    let computedCfm = dims.cfm ?? itemObj?.cfm;
+    if (!isCartridge) {
+      const cfmOuterW = isFlange ? (ofw || bw) : (Number(dims.outerWidth) || bw);
+      const cfmOuterH = isFlange ? (ofh || bh) : (Number(dims.outerLength) || bh);
+      const recalculated = calculateOuterFilterCfm(cfmOuterW, cfmOuterH, fpm, dims.unit || 'mm');
+      if (recalculated !== null) {
+        computedCfm = recalculated;
+      }
     }
+
+    const cartOd = dims.outerDiameter ?? itemObj?.outerDiameter;
+    const cartId = dims.innerDiameter ?? itemObj?.innerDiameter;
+    const cartLen = dims.itemLength ?? dims.outerLength ?? dims.length ?? dims.height ?? itemObj?.outerLength;
 
     const cleanDims = {
       ...dims,
       itemGroupType: 'FILTER',
       constructionType: constructionTypeVal,
+      ...(isCartridge ? {
+        filterType: 'CARTRIDGE',
+        outerDiameter: cartOd,
+        innerDiameter: cartId,
+        itemLength: cartLen,
+        outerLength: cartLen,
+        length: cartLen,
+        height: cartLen,
+      } : {}),
+      ...(isCombination ? {
+        filterType: 'COMBINATION',
+        ...(srcComboStages ? {
+          combinationStages: srcComboStages.map((st, sIdx) => ({
+            stageNumber: st.stageNumber || sIdx + 1,
+            filterGrade: st.filterGrade?._id || st.filterGrade || null,
+            filterGradeName: st.filterGrade?.filterGrade || st.filterGradeName || '',
+            filterGradeVariant: st.gradeVariant?.variantId || st.filterGradeVariant || '',
+            micronRating: st.micronRating || '',
+            media: st.media || '',
+            constructionType: st.constructionType || constructionTypeVal,
+            outerLength: st.outerLength ?? null,
+            outerWidth: st.outerWidth ?? null,
+            outerDepth: st.outerDepth ?? null,
+            innerLength: st.innerLength ?? null,
+            innerWidth: st.innerWidth ?? null,
+            innerDepth: st.innerDepth ?? null,
+            faceVelocity: st.faceVelocity ?? null,
+            faceVelocityMaster: st.faceVelocityMaster?._id || st.faceVelocityMaster || null,
+            cfm: st.cfm ?? null,
+            noOfFolds: st.noOfFolds || '',
+          })),
+        } : {}),
+      } : {}),
       bodyWidth: bw || undefined,
       bodyHeight: bh || undefined,
       depth: bd || undefined,
       width: bw || dims.width,
       height: bh || dims.height,
-      length: bd || dims.length,
+      length: isCartridge ? cartLen : (bd || dims.length),
       overallFlangeWidth: ofw,
       overallFlangeHeight: ofh,
       overallFlangeDepth: isFlange ? bd : undefined,
       flangeWidth: ofw,
       flangeHeight: ofh,
       flangeDepth: isFlange ? bd : undefined,
-      faceVelocity: fpm,
+      faceVelocity: fpm || undefined,
       cfm: computedCfm,
     };
 
-    if (isFlange && bw && bh && bd) {
+    if (isCartridge && (cartOd || cartId || cartLen)) {
+      const dimStr = `Cartridge: OD ${cartOd || '—'} × ID ${cartId || '—'} × L ${cartLen || '—'} ${dims.unit || 'mm'}`;
+      if (!remarksText.includes('Cartridge:')) {
+        remarksText = remarksText ? `${remarksText} (${dimStr})` : dimStr;
+      }
+    } else if (isFlange && bw && bh && bd) {
       const dimStr = `BOX: ${bw}×${bh}×${bd} mm | Flange: ${ofw}×${ofh}×${bd} mm`;
       if (!remarksText.includes('BOX:')) {
         remarksText = remarksText ? `${remarksText} (${dimStr})` : dimStr;
@@ -2049,32 +2102,72 @@ const QuotationFormModal = ({
     const fgName = typeof fgRef === 'object' ? fgRef?.filterGrade : '';
     const resolvedVariant = targetItem?.gradeVariant?.variantId || targetItem?.filterGradeVariant || '';
     const rawConst = String(targetItem?.constructionType || targetItem?.filterType || 'FLANGE').toUpperCase();
-    const resolvedConstruction = rawConst === 'BOX' ? 'BOX' : 'FLANGE';
+    const resolvedConstruction = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawConst) ? rawConst : 'FLANGE';
+    const isCartridgeItem = ['DIN', 'LUG'].includes(resolvedConstruction) || String(targetItem?.filterType || '').toUpperCase() === 'CARTRIDGE';
+    const isCombinationItem = String(targetItem?.filterType || '').toUpperCase() === 'COMBINATION' || (Array.isArray(targetItem?.combinationStages) && targetItem.combinationStages.length === 2);
 
-    const bw = Number(targetItem.innerWidth || targetItem.filterWidth || targetItem.outerWidth) || 0;
-    const bh = Number(targetItem.innerLength || targetItem.filterLength || targetItem.outerLength) || 0;
-    const bd = Number(targetItem.innerDepth || targetItem.filterDepth || targetItem.outerDepth) || 0;
+    const bw = isCartridgeItem ? 0 : (Number(targetItem.innerWidth || targetItem.filterWidth || targetItem.outerWidth) || 0);
+    const bh = isCartridgeItem ? 0 : (Number(targetItem.innerLength || targetItem.filterLength || targetItem.outerLength) || 0);
+    const bd = isCartridgeItem ? 0 : (Number(targetItem.innerDepth || targetItem.filterDepth || targetItem.outerDepth) || 0);
     const ofw = resolvedConstruction === 'FLANGE'
       ? (Number(targetItem.overallFlangeWidth) || (bw > 0 ? bw + 60 : undefined))
       : undefined;
     const ofh = resolvedConstruction === 'FLANGE'
       ? (Number(targetItem.overallFlangeLength) || (bh > 0 ? bh + 60 : undefined))
       : undefined;
-    const fpm = Number(targetItem.faceVelocity) || Number(nextFaceVelocityFallback(curLine)) || 500;
+    const fpm = (targetItem.faceVelocity !== null && targetItem.faceVelocity !== undefined && targetItem.faceVelocity !== '')
+      ? Number(targetItem.faceVelocity)
+      : (Number(nextFaceVelocityFallback(curLine)) || (isCartridgeItem ? '' : 500));
     const outerW = resolvedConstruction === 'FLANGE' ? (ofw || bw) : (Number(targetItem.outerWidth) || bw);
     const outerH = resolvedConstruction === 'FLANGE' ? (ofh || bh) : (Number(targetItem.outerLength) || bh);
-    const calcCfm = targetItem.cfm || calculateOuterFilterCfm(outerW, outerH, fpm, 'mm') || undefined;
+    const calcCfm = isCartridgeItem
+      ? (targetItem.cfm || undefined)
+      : (targetItem.cfm || calculateOuterFilterCfm(outerW, outerH, fpm, 'mm') || undefined);
+    const cartLen = targetItem.outerLength ?? targetItem.overallLength ?? targetItem.filterLength;
 
     const filterDims = {
       itemGroupType: 'FILTER',
       constructionType: resolvedConstruction,
+      ...(isCartridgeItem ? {
+        filterType: 'CARTRIDGE',
+        outerDiameter: targetItem.outerDiameter ?? undefined,
+        innerDiameter: targetItem.innerDiameter ?? undefined,
+        itemLength: cartLen ?? undefined,
+        outerLength: cartLen ?? undefined,
+        length: cartLen ?? undefined,
+        height: cartLen ?? undefined,
+      } : {}),
+      ...(isCombinationItem ? {
+        filterType: 'COMBINATION',
+        ...(Array.isArray(targetItem.combinationStages) && targetItem.combinationStages.length === 2 ? {
+          combinationStages: targetItem.combinationStages.map((st, sIdx) => ({
+            stageNumber: st.stageNumber || sIdx + 1,
+            filterGrade: st.filterGrade?._id || st.filterGrade || null,
+            filterGradeName: st.filterGrade?.filterGrade || st.filterGradeName || '',
+            filterGradeVariant: st.gradeVariant?.variantId || st.filterGradeVariant || '',
+            micronRating: st.micronRating || '',
+            media: st.media || '',
+            constructionType: st.constructionType || resolvedConstruction,
+            outerLength: st.outerLength ?? null,
+            outerWidth: st.outerWidth ?? null,
+            outerDepth: st.outerDepth ?? null,
+            innerLength: st.innerLength ?? null,
+            innerWidth: st.innerWidth ?? null,
+            innerDepth: st.innerDepth ?? null,
+            faceVelocity: st.faceVelocity ?? null,
+            faceVelocityMaster: st.faceVelocityMaster?._id || st.faceVelocityMaster || null,
+            cfm: st.cfm ?? null,
+            noOfFolds: st.noOfFolds || '',
+          })),
+        } : {}),
+      } : {}),
       ...(bw ? { bodyWidth: bw, width: bw } : {}),
       ...(bh ? { bodyHeight: bh, height: bh } : {}),
       ...(bd ? { depth: bd, length: bd } : {}),
       ...(ofw ? { overallFlangeWidth: ofw, flangeWidth: ofw } : {}),
       ...(ofh ? { overallFlangeHeight: ofh, flangeHeight: ofh } : {}),
       ...(resolvedConstruction === 'FLANGE' && bd ? { overallFlangeDepth: bd, flangeDepth: bd } : {}),
-      faceVelocity: fpm,
+      ...(fpm ? { faceVelocity: fpm } : {}),
       ...(calcCfm ? { cfm: calcCfm, capacity: calcCfm } : {}),
       ...(targetItem.moc ? { moc: targetItem.moc } : {}),
       ...(targetItem.temperatureRange ? { temperatureRange: targetItem.temperatureRange } : {}),
@@ -2095,7 +2188,9 @@ const QuotationFormModal = ({
       fgName ? `Grade: ${fgName}` : '',
       targetItem.moc ? `MOC: ${targetItem.moc}` : '',
       targetItem.temperatureRange ? `Temp: ${targetItem.temperatureRange}` : '',
-      bw && bh && bd ? (resolvedConstruction === 'FLANGE' ? `BOX: ${bw}×${bh}×${bd} mm | Flange: ${ofw}×${ofh}×${bd} mm` : `BOX: ${bw}×${bh}×${bd} mm`) : '',
+      isCartridgeItem && targetItem.outerDiameter
+        ? `Cartridge (${resolvedConstruction}): OD ${targetItem.outerDiameter} × ID ${targetItem.innerDiameter || '—'} × L ${cartLen || '—'} mm`
+        : (bw && bh && bd ? (resolvedConstruction === 'FLANGE' ? `BOX: ${bw}×${bh}×${bd} mm | Flange: ${ofw}×${ofh}×${bd} mm` : `BOX: ${bw}×${bh}×${bd} mm`) : ''),
       targetItem.description || '',
     ].filter(Boolean).join(' | ');
 
@@ -3639,50 +3734,76 @@ const QuotationFormModal = ({
                       )}
 
                       {/* Engineering Dimensions Snapshot (Filter Group Only) */}
-                      {!isServiceQuotation && activeGroup === 'FILTER' && line.dimensions && (line.dimensions.bodyWidth || line.dimensions.width) && (
-                        <div className="col-span-12 bg-blue-50/70 p-2.5 rounded-lg border border-blue-200/90 flex flex-wrap items-center gap-3 text-xs">
-                          <div className="flex items-center space-x-1.5 font-semibold text-blue-900">
-                            <Maximize2 size={13} className="text-blue-600 shrink-0" />
-                            <span>Dimensions:</span>
-                          </div>
-                          <div className="flex items-center space-x-1">
-                            <span className="text-slate-600 font-medium">BOX Size:</span>
-                            <span className="font-mono font-bold text-slate-900 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                              {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                      {!isServiceQuotation && activeGroup === 'FILTER' && line.dimensions && (
+                        (['DIN', 'LUG'].includes((line.constructionType || '').toUpperCase()) || line.dimensions.filterType === 'CARTRIDGE' || line.dimensions.outerDiameter) ? (
+                          <div className="col-span-12 bg-purple-50/70 p-2.5 rounded-lg border border-purple-200/90 flex flex-wrap items-center gap-3 text-xs">
+                            <div className="flex items-center space-x-1.5 font-semibold text-purple-900">
+                              <Maximize2 size={13} className="text-purple-600 shrink-0" />
+                              <span>Cartridge ({line.constructionType || 'DIN/LUG'}):</span>
+                            </div>
+                            <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-purple-200">
+                              OD {line.dimensions.outerDiameter || '—'} × ID {line.dimensions.innerDiameter || '—'} × L {line.dimensions.itemLength || line.dimensions.outerLength || line.dimensions.length || '—'} mm
                             </span>
                           </div>
-                          {line.constructionType === 'FLANGE' ? (
-                            <>
-                              <div className="flex items-center space-x-1">
-                                <span className="text-blue-700 font-medium">Overall Flange:</span>
-                                <span className="font-mono font-bold text-blue-950 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                                  {line.dimensions.overallFlangeWidth || line.dimensions.flangeWidth || ((Number(line.dimensions.bodyWidth || line.dimensions.width) || 0) + 60)} × {line.dimensions.overallFlangeHeight || line.dimensions.flangeHeight || ((Number(line.dimensions.bodyHeight || line.dimensions.height) || 0) + 60)} × {line.dimensions.depth || line.dimensions.length || 0} mm
-                                </span>
-                              </div>
-                              <span className="text-[10px] text-blue-600 font-medium bg-blue-100/80 px-1.5 py-0.5 rounded">
-                                +60 mm Flange Applied
-                              </span>
-                            </>
-                          ) : (
+                        ) : Array.isArray(line.dimensions.combinationStages) && line.dimensions.combinationStages.length === 2 ? (
+                          <div className="col-span-12 bg-amber-50/70 p-2.5 rounded-lg border border-amber-200/90 space-y-1.5 text-xs">
+                            <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+                              <Maximize2 size={13} className="text-amber-600 shrink-0" />
+                              <span>Combination Two-Stage Dimensions ({line.constructionType}):</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {line.dimensions.combinationStages.map((st, sIdx) => (
+                                <div key={sIdx} className="bg-white px-2.5 py-1.5 rounded border border-amber-200 text-[11px]">
+                                  <strong>Stage {sIdx + 1}:</strong> {st.filterGradeName || 'Grade'} ({st.constructionType}) — {st.outerLength}×{st.outerWidth}×{st.outerDepth} mm {st.cfm ? `• ${st.cfm} CFM` : ''}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (line.dimensions.bodyWidth || line.dimensions.width) ? (
+                          <div className="col-span-12 bg-blue-50/70 p-2.5 rounded-lg border border-blue-200/90 flex flex-wrap items-center gap-3 text-xs">
+                            <div className="flex items-center space-x-1.5 font-semibold text-blue-900">
+                              <Maximize2 size={13} className="text-blue-600 shrink-0" />
+                              <span>Dimensions:</span>
+                            </div>
                             <div className="flex items-center space-x-1">
-                              <span className="text-slate-600 font-medium">Overall Size:</span>
-                              <span className="font-mono font-bold text-slate-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                              <span className="text-slate-600 font-medium">BOX Size:</span>
+                              <span className="font-mono font-bold text-slate-900 bg-white px-1.5 py-0.5 rounded border border-blue-200">
                                 {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
                               </span>
-                              <span className="text-[10px] text-slate-500 font-normal">
-                                (Equal to BOX, no flange)
-                              </span>
                             </div>
-                          )}
-                          {(line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode) && (
-                            <div className="flex items-center space-x-1 ml-auto text-[11px] text-slate-600">
-                              <span>Flange Design:</span>
-                              <span className="font-semibold text-slate-800">
-                                {line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode}
-                              </span>
-                            </div>
-                          )}
-                        </div>
+                            {line.constructionType === 'FLANGE' ? (
+                              <>
+                                <div className="flex items-center space-x-1">
+                                  <span className="text-blue-700 font-medium">Overall Flange:</span>
+                                  <span className="font-mono font-bold text-blue-950 bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                                    {line.dimensions.overallFlangeWidth || line.dimensions.flangeWidth || ((Number(line.dimensions.bodyWidth || line.dimensions.width) || 0) + 60)} × {line.dimensions.overallFlangeHeight || line.dimensions.flangeHeight || ((Number(line.dimensions.bodyHeight || line.dimensions.height) || 0) + 60)} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-blue-600 font-medium bg-blue-100/80 px-1.5 py-0.5 rounded">
+                                  +60 mm Flange Applied
+                                </span>
+                              </>
+                            ) : (
+                              <div className="flex items-center space-x-1">
+                                <span className="text-slate-600 font-medium">Overall Size:</span>
+                                <span className="font-mono font-bold text-slate-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                  {line.dimensions.bodyWidth || line.dimensions.width} × {line.dimensions.bodyHeight || line.dimensions.height} × {line.dimensions.depth || line.dimensions.length || 0} mm
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-normal">
+                                  (Equal to BOX, no flange)
+                                </span>
+                              </div>
+                            )}
+                            {(line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode) && (
+                              <div className="flex items-center space-x-1 ml-auto text-[11px] text-slate-600">
+                                <span>Flange Design:</span>
+                                <span className="font-semibold text-slate-800">
+                                  {line.flangeDesignSnapshot?.designCode || line.flangeDesign?.designCode}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : null
                       )}
 
                       {/* Airflow / CFM Calculator Bar (Filter Group Only) */}

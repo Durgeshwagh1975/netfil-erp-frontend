@@ -25,6 +25,7 @@ const DuplicateItemConfirmModal = ({
   isOpen,
   duplicates = [],
   incomingSummary = null,
+  isEditMode = false,
   submitting = false,
   onConfirm,
   onCancel,
@@ -62,7 +63,7 @@ const DuplicateItemConfirmModal = ({
             disabled={submitting}
             className="bg-amber-600 hover:bg-amber-700 font-semibold"
           >
-            Yes, Create New
+            {isEditMode ? 'Yes, Save Update' : 'Yes, Create New'}
           </Button>
         </div>
       }
@@ -74,12 +75,14 @@ const DuplicateItemConfirmModal = ({
           </div>
           <div className="space-y-1">
             <p className="font-bold text-xs text-amber-950">
-              An item with the same configuration already exists. Do you want to create it again?
+              {isEditMode
+                ? 'An existing catalog item already has this configuration. Do you want to save this update anyway?'
+                : 'An item with the same configuration already exists. Do you want to create it again?'}
             </p>
             <p className="text-[11px] text-amber-800">
-              Review {duplicates.length === 1 ? 'the existing matching item' : `all ${duplicates.length} matching existing items`} below before confirming duplicate creation.
+              Review {duplicates.length === 1 ? 'the existing matching item' : `all ${duplicates.length} matching existing items`} below before confirming.
             </p>
-            {isFilterDuplicate && (
+            {isFilterDuplicate && !isEditMode && (
               <p className="text-[11px] font-medium text-amber-900">
                 Confirming &quot;Yes, Create New&quot; will assign the next version suffix under the original Filter Item Code (e.g. -v1, -v2) without modifying existing records.
               </p>
